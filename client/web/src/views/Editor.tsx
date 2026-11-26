@@ -2,16 +2,40 @@ import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type 
 import type { Block, BlockKind } from "../core";
 import type { EditorViewModel } from "../viewmodels/EditorViewModel";
 import { useViewModel } from "../viewmodels/ViewModel";
-import { IconGripVertical, IconX } from "@tabler/icons-react";
-import { Attachment, AttachmentTools, BLOCK_DRAG_TYPE, isVisual, placementOf, widthOf, wraps } from "./Attachment";
+import { IconCheck, IconCornerDownLeft, IconGripVertical, IconInfoCircle, IconTrash } from "@tabler/icons-react";
+import { Attachment, BLOCK_DRAG_TYPE, isVisual, placementOf, widthOf, wraps } from "./Attachment";
 import { AutoTextarea } from "./AutoTextarea";
 
 const KINDS: [BlockKind, string][] = [
   ["paragraph", "Text"],
   ["heading", "Heading"],
   ["todo", "To-do"],
+  ["bullet", "Bullet"],
+  ["numbered", "Numbered"],
+  ["quote", "Quote"],
+  ["callout", "Callout"],
   ["code", "Code"],
 ];
+
+const PLACEHOLDERS: Record<string, string> = {
+  paragraph: "Type / for blocks, [[ to link a note",
+  heading: "Heading",
+  todo: "To-do",
+  bullet: "List item",
+  numbered: "List item",
+  quote: "Quote",
+  callout: "Something to stand out",
+  code: "Code",
+};
+
+/** The "[[Title]]" link around a position in a text, if there is one. */
+function linkAt(text: string, position: number): string | null {
+  for (const match of text.matchAll(/\[\[([^[\]\n]+)\]\]/g)) {
+    const start = match.index ?? 0;
+    if (position >= start && position <= start + match[0].length) return (match[1] ?? "").trim() || null;
+  }
+  return null;
+}
 
 /** True when the caret has no line above (direction -1) or below (1) it. */
 function atEdge(area: HTMLTextAreaElement, direction: -1 | 1): boolean {
@@ -24,7 +48,7 @@ function blockAt(target: EventTarget): string | null {
   return target instanceof Element ? (target.closest<HTMLElement>("[data-block-id]")?.dataset.blockId ?? null) : null;
 }
 
-export function Editor({ editor }: { editor: EditorViewModel }) {
+export function Editor({ editor, onOpenLink }: { editor: EditorViewModel; onOpenLink: (title: string) => void }) {
   const state = useViewModel(editor);
   const container = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -33,6 +57,22 @@ export function Editor({ editor }: { editor: EditorViewModel }) {
     blockId: string;
     place: "before" | "after";
   } | null>(null);
+  // The block whose grip menu (turn into, delete) is open.
+  const [blockMenu, setBlockMenu] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blockMenu) return;
+    const close = (event: Event) => {
+      if (event.type === "keydown" && (event as globalThis.KeyboardEvent).key !== "Escape") return;
+      if (event.target instanceof Element && event.target.closest(".block-menu, .grip")) return;
+      setBlockMenu(null);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [blockMenu]);
   // The width of the picture whose corner is being dragged.
   const [resizing, setResizing] = useState<{
     blockId: string;
@@ -128,6 +168,26 @@ export function Editor({ editor }: { editor: EditorViewModel }) {
     const area = event.currentTarget;
     if (event.nativeEvent.isComposing) return;
     const modifier = event.ctrlKey || event.metaKey;
+    // An open menu takes the arrow keys, Enter and Escape.
+    const menuOpen = state.slash?.blockId === block.block_id || state.links?.blockId === block.block_id;
+    if (menuOpen) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        editor.moveMenu(event.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        if (state.slash) editor.pickSlash();
+        else editor.pickLink();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        editor.closeMenus();
+        return;
+      }
+    }
     // In code, Enter is a line break; Ctrl+Enter leaves the block.
     if (event.key === "Enter" && !event.shiftKey && (block.kind !== "code" || modifier)) {
       event.preventDefault();
@@ -176,13 +236,20 @@ export function Editor({ editor }: { editor: EditorViewModel }) {
       />
 
       <div className="blocks">
-        {state.blocks.map((block) => {
+        {state.blocks.map((block, blockIndex) => {
           const media = state.media[block.block_id];
           const picture = block.kind === "attachment" && isVisual(media);
           const placement = picture ? placementOf(block) : null;
           const draft = resizing?.blockId === block.block_id ? resizing.width : null;
           // A picture with text around it floats; the row itself has the width.
           const floating = placement !== null && wraps(placement);
+          // Numbered items count up from the first one after something else.
+          let number = 1;
+          if (block.kind === "numbered") {
+            for (let i = blockIndex - 1; i >= 0 && state.blocks[i]?.kind === "numbered"; i -= 1) number += 1;
+          }
+          const slash = state.slash?.blockId === block.block_id ? state.slash : null;
+          const links = state.links?.blockId === block.block_id ? state.links : null;
           return (
             <div
               key={block.block_id}
@@ -190,12 +257,89 @@ export function Editor({ editor }: { editor: EditorViewModel }) {
               className={`block ${block.kind}${block.attrs.done === "true" ? " done" : ""}${floating ? ` ${placement}` : ""}${landing?.blockId === block.block_id ? ` land-${landing.place}` : ""}`}
               style={floating ? { width: `${draft ?? widthOf(block)}%` } : undefined}
             >
-              <span className="grip" draggable title="Drag to move" aria-hidden="true" onDragStart={(e) => startBlockDrag(block.block_id, e)}>
-                <IconGripVertical size={16} stroke={1.75} />
+              <span
+                className="grip"
+                role="button"
+                tabIndex={0}
+                draggable
+                aria-label="Block menu"
+                aria-haspopup="menu"
+                aria-expanded={blockMenu === block.block_id}
+                title="Drag to move, click for options"
+                onDragStart={(e) => {
+                  setBlockMenu(null);
+                  startBlockDrag(block.block_id, e);
+                }}
+                onClick={() => setBlockMenu(blockMenu === block.block_id ? null : block.block_id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setBlockMenu(blockMenu === block.block_id ? null : block.block_id);
+                  }
+                }}
+              >
+                <IconGripVertical size={16} stroke={1.75} aria-hidden />
               </span>
+              {blockMenu === block.block_id && (
+                <ul className="popover block-menu" role="menu" aria-label="Block">
+                  {block.kind !== "attachment" &&
+                    KINDS.map(([kind, label]) => (
+                      <li key={kind} role="presentation">
+                        <button
+                          role="menuitemradio"
+                          aria-checked={block.kind === kind}
+                          onClick={() => {
+                            setBlockMenu(null);
+                            editor.setKind(block.block_id, kind);
+                          }}
+                        >
+                          <span>{label}</span>
+                          {block.kind === kind && <IconCheck size={14} stroke={2} aria-hidden />}
+                        </button>
+                      </li>
+                    ))}
+                  {block.kind === "attachment" && media && media.kind !== "file" && !picture && (
+                    <li role="presentation">
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          setBlockMenu(null);
+                          editor.setDisplay(block.block_id, { caption: block.attrs.caption === "hidden" ? "" : "hidden" });
+                        }}
+                      >
+                        <span>{block.attrs.caption === "hidden" ? "Show the file name" : "Hide the file name"}</span>
+                      </button>
+                    </li>
+                  )}
+                  <li role="presentation" className="separated">
+                    <button
+                      role="menuitem"
+                      className="danger"
+                      onClick={() => {
+                        setBlockMenu(null);
+                        editor.removeBlock(block.block_id);
+                      }}
+                    >
+                      <span>Delete</span>
+                      <IconTrash size={14} stroke={1.75} aria-hidden />
+                    </button>
+                  </li>
+                </ul>
+              )}
               {block.kind === "todo" && (
                 <input type="checkbox" aria-label="Done" checked={block.attrs.done === "true"} onChange={() => editor.toggleDone(block.block_id)} />
               )}
+              {block.kind === "bullet" && (
+                <span className="marker" aria-hidden="true">
+                  •
+                </span>
+              )}
+              {block.kind === "numbered" && (
+                <span className="marker number" aria-hidden="true">
+                  {number}.
+                </span>
+              )}
+              {block.kind === "callout" && <IconInfoCircle className="marker callout-icon" size={18} stroke={1.75} aria-hidden />}
               {block.kind === "attachment" ? (
                 <Attachment
                   editor={editor}
@@ -209,30 +353,62 @@ export function Editor({ editor }: { editor: EditorViewModel }) {
                   data-focus-id={block.block_id}
                   className={block.kind}
                   value={block.text}
-                  placeholder={block.kind === "heading" ? "Heading" : block.kind === "todo" ? "To-do" : block.kind === "code" ? "Code" : ""}
+                  placeholder={PLACEHOLDERS[block.kind] ?? ""}
                   aria-label={block.kind}
+                  aria-expanded={slash !== null || links !== null}
+                  aria-haspopup="listbox"
                   spellCheck={block.kind !== "code"}
                   onChange={(e) => editor.editBlock(block.block_id, e.target.value, e.target.selectionStart)}
                   onKeyDown={(e) => blockKey(block, e)}
+                  onBlur={() => editor.closeMenus()}
+                  onFocus={() => editor.setFocused(block.block_id)}
+                  title={block.text.includes("[[") ? "Ctrl+click a [[link]] to open it" : undefined}
+                  onClick={(e) => {
+                    if (!(e.ctrlKey || e.metaKey)) return;
+                    const target = linkAt(block.text, e.currentTarget.selectionStart);
+                    if (target) {
+                      e.preventDefault();
+                      onOpenLink(target);
+                    }
+                  }}
                 />
               )}
-              {/* A picture has its own toolbar floating on it. */}
-              {!picture && (
-                <div className="tools">
-                  {block.kind === "attachment" && <AttachmentTools editor={editor} block={block} media={media} />}
-                  {block.kind !== "attachment" && (
-                    <select aria-label="Block type" value={block.kind} onChange={(e) => editor.setKind(block.block_id, e.target.value as BlockKind)}>
-                      {KINDS.map(([kind, label]) => (
-                        <option key={kind} value={kind}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <button className="icon" aria-label="Delete block" title="Delete block" onClick={() => editor.removeBlock(block.block_id)}>
-                    <IconX size={16} stroke={1.75} aria-hidden />
-                  </button>
-                </div>
+              {slash && (
+                <ul className="popover slash-menu" role="listbox" aria-label="Turn into">
+                  {slash.items.map((item, index) => (
+                    <li
+                      key={item.kind}
+                      role="option"
+                      aria-selected={index === slash.index}
+                      // Keep the caret in the block while choosing.
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        editor.pickSlash(index);
+                      }}
+                    >
+                      <span>{item.label}</span>
+                      {item.hint && <kbd>{item.hint}</kbd>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {links && (
+                <ul className="popover link-menu" role="listbox" aria-label="Link to a note">
+                  {links.titles.map((title, index) => (
+                    <li
+                      key={title}
+                      role="option"
+                      aria-selected={index === links.index}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        editor.pickLink(index);
+                      }}
+                    >
+                      <span>{title}</span>
+                      {index === links.index && <IconCornerDownLeft size={14} stroke={1.75} aria-hidden />}
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           );

@@ -1,0 +1,634 @@
+// Printed controls, sized as in client/web/src/style.css and workspace.css:
+// 1px line or 1.5px ink borders, 6px corners, hard ink shadows.
+
+import { Theme, Icons } from "theme.slint";
+
+// A Tabler icon in a theme colour.
+export component Icon inherits Image {
+    in property <length> size: 17px;
+    in property <color> color: Theme.text;
+    width: root.size;
+    height: root.size;
+    colorize: root.color;
+    image-fit: contain;
+}
+
+// The red seal a calligrapher signs with; the sign reads "note".
+export component Seal inherits Image {
+    in property <length> size: 23px;
+    width: root.size;
+    height: root.size;
+    source: Theme.seal;
+    image-fit: contain;
+}
+
+// "Notes" in the display face with the seal after it (.brand).
+export component Brand inherits HorizontalLayout {
+    in property <length> font-size: 24.8px;
+    spacing: root.font-size * 0.25;
+    alignment: start;
+    Text {
+        text: "Notes";
+        font-family: Theme.display-font;
+        font-size: root.font-size;
+        font-weight: 800;
+        letter-spacing: root.font-size * 0.02;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+
+    VerticalLayout {
+        alignment: center;
+        Seal {
+            size: root.font-size * 0.93;
+        }
+    }
+}
+
+// button / button.primary: 16px text; primary is vermilion with an ink
+// border and a 2px hard shadow.
+export component InkButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> enabled: true;
+    in property <length> font-size: 16px;
+    in property <length> pad-x: 13.6px;
+    in property <length> pad-y: 6.4px;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: root.primary || root.danger ? 1.5px : 1px;
+    border-color: root.primary || root.danger ? Theme.ink : touch.has-hover && root.enabled ? Theme.muted : Theme.line;
+    background: root.primary ? Theme.accent : root.danger ? Theme.danger : Theme.raised;
+    drop-shadow-color: root.primary || root.danger ? Theme.ink : transparent;
+    drop-shadow-blur: 0px;
+    drop-shadow-offset-x: touch.pressed ? 0px : 2px;
+    drop-shadow-offset-y: touch.pressed ? 0px : 2px;
+    opacity: root.enabled ? 1 : 0.6;
+
+    HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        padding-top: root.pad-y;
+        padding-bottom: root.pad-y;
+        spacing: 4.8px;
+        alignment: center;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 16px;
+                color: root.primary || root.danger ? Theme.accent-text : Theme.text;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.primary || root.danger ? Theme.accent-text : Theme.text;
+            font-weight: root.primary || root.danger ? 700 : 400;
+            font-size: root.font-size;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// button.icon: no border, muted, the icon only.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <length> size: 17px;
+    in property <length> pad: 4px;
+    in property <color> icon-color: Theme.muted;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    width: root.size + 2 * root.pad;
+    height: root.size + 2 * root.pad;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.raised.transparentize(0.4) : transparent;
+    Icon {
+        source: root.icon;
+        size: root.size;
+        color: touch.has-hover ? Theme.text : root.icon-color;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// button.square: 32px, line border, raised; "on" in vermilion.
+export component SquareButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.on ? Theme.accent : touch.has-hover && root.enabled ? Theme.muted : Theme.line;
+    background: Theme.raised;
+    opacity: root.enabled ? 1 : 0.6;
+    Icon {
+        source: root.icon;
+        size: 16px;
+        color: root.on ? Theme.accent : Theme.text;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// .chips button: a pill; pressed = filled with the text colour.
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> pressed;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: root.pressed ? Theme.text : touch.has-hover ? Theme.muted : Theme.line;
+    background: root.pressed ? Theme.text : Theme.raised;
+    HorizontalLayout {
+        padding-left: 11.2px;
+        padding-right: 11.2px;
+        padding-top: 1.6px;
+        padding-bottom: 1.6px;
+        Text {
+            text: root.text;
+            font-size: 12.5px;
+            color: root.pressed ? Theme.bg : Theme.text;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// .tag: a small chip; "on" (pressed) is indigo with an ink border.
+export component TagChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> removable;
+    callback clicked();
+    callback removed();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.on ? Theme.ink : touch.has-hover ? Theme.muted : Theme.line;
+    background: root.on ? Theme.accent-2 : Theme.raised;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8.8px;
+        padding-right: root.removable ? 5px : 8.8px;
+        padding-top: 0.8px;
+        padding-bottom: 0.8px;
+        spacing: 3.2px;
+        Text {
+            text: root.text;
+            font-size: 12.5px;
+            color: root.on ? Theme.bg : Theme.text;
+            vertical-alignment: center;
+        }
+
+        if root.removable: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                accessible-role: button;
+                accessible-label: "Remove tag " + root.text;
+                accessible-action-default => {
+                    root.removed();
+                }
+                Icon {
+                    source: Icons.x;
+                    size: 12px;
+                    color: root.on ? Theme.bg : Theme.text;
+                    opacity: 0.8;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.removed();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// kbd: a key cap.
+export component Kbd inherits Rectangle {
+    in property <string> text;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding-left: 6.4px;
+        padding-right: 6.4px;
+        padding-top: 0.8px;
+        padding-bottom: 0.8px;
+        Text {
+            text: root.text;
+            font-family: Theme.mono-font;
+            font-size: 11.5px;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The 2px vermilion ring a focused field gets (:focus-visible).
+component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> radius: 6px;
+    border-radius: root.radius + 3px;
+    border-width: root.shown ? 2px : 0px;
+    border-color: Theme.accent;
+}
+
+// input: one line of text, line border, raised.
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    in property <length> font-size: 16px;
+    in property <length> pad-x: 9.6px;
+    in property <length> pad-y: 7.2px;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <bool> ring: true;
+    in property <InputType> input-type: InputType.text;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    // Focus moved elsewhere.
+    callback left(string);
+    public function focus-input() {
+        input.focus();
+    }
+
+    min-width: 40px;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.raised;
+
+    FocusRing {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        shown: root.ring && input.has-focus;
+    }
+
+    HorizontalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        padding-top: root.pad-y;
+        padding-bottom: root.pad-y;
+        spacing: 7.2px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 16px;
+                color: Theme.muted;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            min-height: input.preferred-height;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                visible: input.text == "";
+                font-size: root.font-size;
+                color: Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                accessible-label: root.placeholder;
+                vertical-alignment: center;
+                single-line: true;
+                enabled: root.enabled;
+                read-only: root.read-only;
+                input-type: root.input-type;
+                font-size: root.font-size;
+                color: Theme.text;
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.text;
+                accepted => {
+                    root.accepted(self.text);
+                }
+                edited => {
+                    root.edited(self.text);
+                }
+                changed has-focus => {
+                    if (!self.has-focus) {
+                        root.left(self.text);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// textarea: several lines, for the recovery words.
+export component Area inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <bool> read-only;
+    in property <string> font-family;
+
+    min-height: 84px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.raised;
+
+    FocusRing {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        shown: input.has-focus && !root.read-only;
+    }
+
+    Rectangle {
+        clip: true;
+        Text {
+            x: 9.6px;
+            y: 7.2px;
+            width: parent.width - 19.2px;
+            text: root.placeholder;
+            visible: input.text == "";
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            padding-left: 9.6px;
+            padding-right: 9.6px;
+            padding-top: 7.2px;
+            padding-bottom: 7.2px;
+            input := TextInput {
+                single-line: false;
+                wrap: word-wrap;
+                read-only: root.read-only;
+                font-family: root.font-family;
+                color: Theme.text;
+                selection-background-color: Theme.selection;
+                selection-foreground-color: Theme.text;
+            }
+        }
+    }
+}
+
+// .problem: a message that wants the user's attention.
+export component Notice inherits Rectangle {
+    in property <string> text;
+    in property <bool> closable: true;
+    callback dismissed();
+
+    border-radius: 6px;
+    background: Theme.warn-bg;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        Text {
+            text: root.text;
+            color: Theme.warn-text;
+            font-size: 14.4px;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        if root.closable: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.x;
+                label: "Dismiss";
+                size: 14px;
+                icon-color: Theme.warn-text;
+                clicked => {
+                    root.dismissed();
+                }
+            }
+        }
+    }
+}
+
+// A small caption above a field (label).
+export component Caption inherits Text {
+    color: Theme.muted;
+    font-size: 14.4px;
+}
+
+// .label: an uppercase section heading.
+export component SectionLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    spacing: 5.6px;
+    if root.has-icon: VerticalLayout {
+        alignment: center;
+        Icon {
+            source: root.icon;
+            size: 16px;
+            color: Theme.muted;
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.muted;
+        font-size: 11.2px;
+        font-weight: 700;
+        letter-spacing: 0.9px;
+        vertical-alignment: center;
+    }
+}
+
+// .card / dialog: thick ink border and a long hard shadow.
+export component Card inherits Rectangle {
+    in property <length> shadow: 8px;
+    border-radius: 10px;
+    border-width: 2px;
+    border-color: Theme.ink;
+    background: Theme.raised;
+    drop-shadow-color: Theme.ink;
+    drop-shadow-blur: 0px;
+    drop-shadow-offset-x: root.shadow;
+    drop-shadow-offset-y: root.shadow;
+}
+
+// An entry of a popup menu (.menu ul button).
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> danger;
+    in property <bool> current;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    height: 34px;
+    border-radius: 5px;
+    background: touch.has-hover ? Theme.panel : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 17px;
+                color: root.danger ? Theme.danger : root.current ? Theme.accent-ink : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: root.danger ? Theme.danger : root.current ? Theme.accent-ink : Theme.text;
+            font-weight: root.current ? 600 : 400;
+            font-size: 14.4px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// The box of a popup menu (.menu ul / .popover).
+export component MenuBox inherits Rectangle {
+    border-radius: 8px;
+    border-width: 1.5px;
+    border-color: Theme.ink;
+    background: Theme.raised;
+    drop-shadow-color: Theme.ink;
+    drop-shadow-blur: 0px;
+    drop-shadow-offset-x: 5px;
+    drop-shadow-offset-y: 5px;
+}
+
+// A scrolling area with a thin scrollbar. Put one layout inside, with
+// `width: <this>.visible-width`, and bind `content-height` to its
+// preferred height.
+export component InkScroll inherits Rectangle {
+    in property <length> content-height;
+    out property <length> visible-width: root.width - 8px;
+    property <bool> overflows: root.content-height > root.height;
+    property <length> thumb-height: max(28px, root.height * root.height / max(1px, root.content-height));
+    property <length> travel: max(1px, root.content-height - root.height);
+    clip: true;
+
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        content-width: root.width;
+        content-height: max(root.content-height, root.height);
+        @children
+    }
+
+    if root.overflows: Rectangle {
+        x: root.width - 7px;
+        y: (-flick.content-y) / root.travel * (root.height - root.thumb-height);
+        width: 5px;
+        height: root.thumb-height;
+        border-radius: 2.5px;
+        background: drag.pressed || drag.has-hover ? Theme.muted : Theme.line;
+
+        drag := TouchArea {
+            property <length> start;
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    self.start = flick.content-y;
+                }
+            }
+            moved => {
+                flick.content-y = max(-root.travel, min(0px, self.start - (self.mouse-y - self.pressed-y) * root.travel / max(1px, root.height - root.thumb-height)));
+            }
+        }
+    }
+}

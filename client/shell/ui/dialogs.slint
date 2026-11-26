@@ -1,0 +1,288 @@
+// The dialogs of the menu (client/web/src/views/Dialogs.tsx): devices,
+// recovery kit, sign out, and deleting a note.
+
+import { Theme, Icons } from "theme.slint";
+import { Shell, DeviceItem } from "shell.slint";
+import { InkButton, Notice, Card, InkScroll, Field } from "controls.slint";
+import { KitDetails } from "welcome.slint";
+
+component DeviceRow inherits Rectangle {
+    in property <DeviceItem> device;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.bg;
+    HorizontalLayout {
+        padding: 9.6px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.device.current ? root.device.name + "  (this device)" : root.device.name;
+                font-weight: 700;
+                color: Theme.text;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.device.detail;
+                font-size: 12.8px;
+                color: Theme.muted;
+            }
+        }
+
+        if !root.device.current: VerticalLayout {
+            alignment: center;
+            InkButton {
+                text: "Remove";
+                font-size: 14.4px;
+                pad-y: 4px;
+                clicked => {
+                    Shell.revoke-device(root.device.id);
+                }
+            }
+        }
+    }
+}
+
+component DialogTitle inherits Text {
+    font-family: Theme.display-font;
+    font-size: 20px;
+    font-weight: 800;
+    color: Theme.text;
+}
+
+component Body inherits Text {
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+export component Dialogs inherits Rectangle {
+    background: Theme.scrim;
+    // Clicks next to the card do nothing; the card has its own buttons.
+    TouchArea { }
+
+    Card {
+        width: min(512px, parent.width - 32px);
+        height: min(self.preferred-height, parent.height - 32px);
+        x: (parent.width - self.width) / 2;
+        y: max(16px, (parent.height - self.height) / 2);
+        VerticalLayout {
+            padding: 22px;
+            spacing: 12px;
+            if Shell.dialog == "devices": VerticalLayout {
+                spacing: 10px;
+                DialogTitle {
+                    text: "Devices";
+                }
+
+                Body {
+                    text: "Every device that has this account. Removing one signs it out; it keeps nothing it can still sync.";
+                }
+
+                if Shell.devices-loading: Body {
+                    text: "Loading…";
+                }
+                devices-scroll := InkScroll {
+                    height: min(320px, devices-column.preferred-height);
+                    content-height: devices-column.preferred-height;
+                    devices-column := VerticalLayout {
+                        width: devices-scroll.visible-width;
+                        spacing: 6px;
+                        for device in Shell.devices: DeviceRow {
+                            device: device;
+                        }
+                    }
+                }
+            }
+            if Shell.dialog == "add-device": VerticalLayout {
+                spacing: 10px;
+                DialogTitle {
+                    text: "Add a device";
+                }
+
+                if Shell.pairing-step == "show": VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        alignment: center;
+                        // .qr: always dark on white, as cameras expect.
+                        Rectangle {
+                            width: 240px;
+                            height: 240px;
+                            border-radius: 6px;
+                            border-width: 2px;
+                            border-color: Theme.ink;
+                            background: #ffffff;
+                            drop-shadow-color: Theme.ink;
+                            drop-shadow-blur: 0px;
+                            drop-shadow-offset-x: 2px;
+                            drop-shadow-offset-y: 2px;
+                            Image {
+                                x: 2px;
+                                y: 2px;
+                                width: parent.width - 4px;
+                                height: parent.height - 4px;
+                                source: Shell.pairing-qr;
+                                image-rendering: pixelated;
+                                accessible-role: image;
+                                accessible-label: "QR code that opens Notes on the new device";
+                            }
+                        }
+                    }
+
+                    Body {
+                        text: "1. Scan this with the camera of the new device. It opens Notes there.\n2. The new device shows a six-digit code. Type it here.";
+                        color: Theme.text;
+                    }
+
+                    Body {
+                        text: "No camera on the new device? Open this link there instead. It works once, together with the code.";
+                        font-size: 13.6px;
+                    }
+
+                    Field {
+                        text: Shell.pairing-link;
+                        read-only: true;
+                        font-size: 12px;
+                    }
+
+                    Text {
+                        text: "Code on the new device";
+                        font-size: 14.4px;
+                        color: Theme.muted;
+                    }
+
+                    code := Field {
+                        placeholder: "000000";
+                        font-size: 24px;
+                        init => {
+                            self.focus-input();
+                        }
+                        accepted(text) => {
+                            Shell.find-new-device(text);
+                        }
+                    }
+
+                    Body {
+                        text: "Show the QR code only to your own device: whoever scans it and has you type their code gets your notes.";
+                        font-size: 13.6px;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        InkButton {
+                            text: Shell.pairing-busy ? "Looking…" : "Continue";
+                            primary: true;
+                            enabled: !Shell.pairing-busy;
+                            clicked => {
+                                Shell.find-new-device(code.text);
+                            }
+                        }
+                    }
+                }
+                if Shell.pairing-step == "confirm": VerticalLayout {
+                    spacing: 10px;
+                    Body {
+                        text: "Add “" + Shell.pairing-device + "” to your account? It will be able to read and change all your notes.";
+                        color: Theme.text;
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        InkButton {
+                            text: Shell.pairing-busy ? "Adding…" : "Add device";
+                            primary: true;
+                            enabled: !Shell.pairing-busy;
+                            clicked => {
+                                Shell.approve-new-device();
+                            }
+                        }
+                    }
+                }
+                if Shell.pairing-step == "done": Body {
+                    text: "“" + Shell.pairing-device + "” is opening your notes now. You can remove it again under Devices.";
+                    color: Theme.text;
+                }
+            }
+            if Shell.dialog == "recovery": VerticalLayout {
+                spacing: 10px;
+                DialogTitle {
+                    text: "Recovery kit";
+                }
+
+                Body {
+                    text: "The 24 words open your account on a new device. Whoever has them can read all your notes, so show them only where nobody watches.";
+                }
+
+                if Shell.kit-revealed: KitDetails { }
+                if !Shell.kit-revealed: HorizontalLayout {
+                    alignment: start;
+                    InkButton {
+                        text: "Show the recovery kit";
+                        primary: true;
+                        clicked => {
+                            Shell.reveal-kit();
+                        }
+                    }
+                }
+            }
+            if Shell.dialog == "sign-out": VerticalLayout {
+                spacing: 10px;
+                DialogTitle {
+                    text: "Sign out?";
+                }
+
+                Body {
+                    text: "This removes the account and all notes from this computer and tells the server to forget it. Changes not sent yet are lost. Your other devices keep everything.";
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    InkButton {
+                        text: "Sign out";
+                        danger: true;
+                        enabled: !Shell.busy;
+                        clicked => {
+                            Shell.sign-out();
+                        }
+                    }
+                }
+            }
+            if Shell.dialog == "delete-note": VerticalLayout {
+                spacing: 10px;
+                DialogTitle {
+                    text: "Delete this note?";
+                }
+
+                Body {
+                    text: "It is deleted on all your devices.";
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    InkButton {
+                        text: "Delete note";
+                        danger: true;
+                        clicked => {
+                            Shell.delete-note();
+                        }
+                    }
+                }
+            }
+            if Shell.dialog-problem != "": Notice {
+                text: Shell.dialog-problem;
+                closable: false;
+            }
+            HorizontalLayout {
+                alignment: end;
+                InkButton {
+                    text: "Close";
+                    clicked => {
+                        Shell.close-dialog();
+                    }
+                }
+            }
+        }
+    }
+}

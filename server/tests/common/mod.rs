@@ -70,14 +70,24 @@ pub async fn app_with(configure: impl FnOnce(&mut Config)) -> TestApp {
         use sqlx::Connection;
         sqlx::any::install_default_drivers();
         let name = format!("t_{}", uuid::Uuid::new_v4().simple());
-        let mut admin = sqlx::AnyConnection::connect(&format!("{server_url}/postgres")).await.unwrap();
-        sqlx::query(&format!("CREATE DATABASE {name}")).execute(&mut admin).await.unwrap();
+        let mut admin = sqlx::AnyConnection::connect(&format!("{server_url}/postgres"))
+            .await
+            .unwrap();
+        sqlx::query(&format!("CREATE DATABASE {name}"))
+            .execute(&mut admin)
+            .await
+            .unwrap();
         admin.close().await.unwrap();
         config.server.database_url = Some(format!("{server_url}/{name}"));
     }
     configure(&mut config);
     let state = AppState::new(config).await.unwrap();
-    TestApp { router: api::router(state.clone()), state, next_ip: AtomicU32::new(1), _dir: dir }
+    TestApp {
+        router: api::router(state.clone()),
+        state,
+        next_ip: AtomicU32::new(1),
+        _dir: dir,
+    }
 }
 
 impl TestApp {
@@ -106,14 +116,22 @@ impl TestApp {
         }
         let mut request = request.body(body).unwrap();
         let ip = ip.unwrap_or_else(|| self.fresh_ip());
-        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip, 40000)));
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(ip, 40000)));
         let response = self.router.clone().oneshot(request).await.unwrap();
         let (parts, body) = response.into_parts();
         let bytes = body.collect().await.unwrap().to_bytes().to_vec();
         (parts.status, parts.headers, bytes)
     }
 
-    pub async fn call(&self, method: Method, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         self.call_from(None, method, path, token, body).await
     }
 
@@ -126,7 +144,10 @@ impl TestApp {
         body: Option<Value>,
     ) -> (StatusCode, Value) {
         let (headers, body): (&[(&str, &str)], Body) = match body {
-            Some(json) => (&[("content-type", "application/json")], Body::from(json.to_string())),
+            Some(json) => (
+                &[("content-type", "application/json")],
+                Body::from(json.to_string()),
+            ),
             None => (&[], Body::empty()),
         };
         let (status, _, bytes) = self.send(ip, method, path, token, headers, body).await;
@@ -156,10 +177,22 @@ impl TestApp {
     }
 
     pub async fn push(&self, token: &str, changes: Vec<Value>) -> (StatusCode, Value) {
-        self.call(Method::POST, "/v1/changes", Some(token), Some(json!({ "changes": changes }))).await
+        self.call(
+            Method::POST,
+            "/v1/changes",
+            Some(token),
+            Some(json!({ "changes": changes })),
+        )
+        .await
     }
 
     pub async fn pull(&self, token: &str, query: &str) -> (StatusCode, Value) {
-        self.call(Method::GET, &format!("/v1/changes?{query}"), Some(token), None).await
+        self.call(
+            Method::GET,
+            &format!("/v1/changes?{query}"),
+            Some(token),
+            None,
+        )
+        .await
     }
 }

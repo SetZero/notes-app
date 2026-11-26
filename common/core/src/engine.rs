@@ -28,6 +28,9 @@ use crate::hlc::{self, Hlc};
 use crate::ids::{uuid_bytes, uuid_from_random};
 use crate::order;
 
+mod signin;
+pub use signin::{Provider, SignInOptions, SignedIn};
+
 /// Longest text of one block. With JSON escaping and the rest of the payload
 /// this stays below the server's default limit of 64 KiB of ciphertext.
 pub const MAX_BLOCK_TEXT_BYTES: usize = 16 * 1024;
@@ -35,14 +38,21 @@ const MAX_ATTRS_BYTES: usize = 2 * 1024;
 const PUSH_BATCH_BLOCKS: usize = 100;
 const PUSH_BATCH_BYTES: usize = 512 * 1024;
 const PULL_LIMIT: usize = 100;
-const KINDS: [&str; 6] = [
+const KINDS: [&str; 10] = [
     "header",
     "paragraph",
     "heading",
     "todo",
     "code",
     "attachment",
+    "quote",
+    "callout",
+    "bullet",
+    "numbered",
 ];
+const MAX_TAGS: usize = 20;
+const MAX_TAG_CHARS: usize = 40;
+const MAX_LINKS: usize = 50;
 
 const SESSION_SECRET: &str = "session";
 const META_FILE: &str = "meta";
@@ -67,14 +77,19 @@ pub struct CoreError {
     pub message: String,
     /// Seconds to wait before trying again, if the server said so.
     pub retry_after: Option<u32>,
+    /// With `account_exists`: the account this sign-in already owns, so the
+    /// app can offer to open it (pairing or recovery) instead of a new one.
+    pub account_id: Option<String>,
 }
 
 impl CoreError {
-    fn new(code: &str, message: impl Into<String>) -> Self {
+    /// For code outside the core that has to make one (adapters, tests).
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
             message: message.into(),
             retry_after: None,
+            account_id: None,
         }
     }
     fn input(message: &str) -> Self {
@@ -132,6 +147,14 @@ pub struct NoteSummary {
     pub folder: String,
     pub preview: String,
     pub updated_ms: i64,
+    /// Tags without the leading "#", in the order they were given.
+    pub tags: Vec<String>,
+    pub pinned: bool,
+    /// Titles of the notes this one links to with `[[Title]]`, as written.
+    pub links: Vec<String>,
+    pub todos: usize,
+    pub todos_done: usize,
+    pub attachments: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -148,6 +171,8 @@ pub struct NoteView {
     pub title: String,
     pub folder: String,
     pub updated_ms: i64,
+    pub tags: Vec<String>,
+    pub pinned: bool,
     pub blocks: Vec<BlockView>,
 }
 
@@ -344,6 +369,8 @@ pub struct Core<P: Platform> {
     platform: P,
     state: RefCell<State>,
     syncing: Cell<bool>,
+    /// A sign-in at an identity provider that is waiting for its answer.
+    sign_in: RefCell<Option<signin::PendingSignIn>>,
 }
 
 /// Clears the "sync is running" flag even if the sync future is dropped.
@@ -361,6 +388,9 @@ struct Problem {
     code: String,
     #[serde(default)]
     detail: String,
+    /// Sent with `account_exists`.
+    #[serde(default)]
+    account_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -462,11 +492,75 @@ fn normalize_folder(folder: &str) -> Result<String> {
 }
 
 fn folder_of(header: Option<&Block>) -> String {
+    header_attr(header, "folder").unwrap_or_default()
+}
+
+fn header_attr(header: Option<&Block>, name: &str) -> Option<String> {
     header
         .and_then(|h| h.payload.as_ref())
-        .and_then(|p| p.attrs.get("folder"))
+        .and_then(|p| p.attrs.get(name))
         .cloned()
+}
+
+/// Tags are kept in the header as one attribute, one tag per line.
+fn tags_of(header: Option<&Block>) -> Vec<String> {
+    header_attr(header, "tags")
+        .map(|tags| {
+            tags.lines()
+                .filter(|t| !t.is_empty())
+                .map(ToString::to_string)
+                .collect()
+        })
         .unwrap_or_default()
+}
+
+fn pinned_of(header: Option<&Block>) -> bool {
+    header_attr(header, "pinned").as_deref() == Some("true")
+}
+
+/// Trims each tag, drops a leading "#" and duplicates (ignoring case).
+fn normalize_tags(tags: &[String]) -> Result<Vec<String>> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for tag in tags {
+        let tag = tag.trim().trim_start_matches('#').trim();
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.chars().count() > MAX_TAG_CHARS || tag.chars().any(char::is_control) {
+            return Err(CoreError::input(
+                "a tag is too long or has control characters",
+            ));
+        }
+        let key = tag.to_lowercase();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        out.push(tag.to_string());
+    }
+    if out.len() > MAX_TAGS {
+        return Err(CoreError::input("too many tags"));
+    }
+    Ok(out)
+}
+
+/// The targets of `[[Title]]` links in a text, trimmed, in order.
+fn links_in(text: &str, into: &mut Vec<String>) {
+    let mut rest = text;
+    while let Some(start) = rest.find("[[") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("]]") else { break };
+        let target = after[..end].trim();
+        if !target.is_empty()
+            && !target.contains('\n')
+            && into.len() < MAX_LINKS
+            && !into.iter().any(|t| t.eq_ignore_ascii_case(target))
+        {
+            into.push(target.to_string());
+        }
+        rest = &after[end + 2..];
+    }
 }
 
 fn block_file(block_id: &str) -> String {
@@ -581,6 +675,7 @@ impl<P: Platform> Core<P> {
             platform,
             state: RefCell::new(state),
             syncing: Cell::new(false),
+            sign_in: RefCell::new(None),
         })
     }
 
@@ -664,6 +759,7 @@ impl<P: Platform> Core<P> {
         let problem: Problem = serde_json::from_slice(&response.body).unwrap_or(Problem {
             code: String::new(),
             detail: String::new(),
+            account_id: None,
         });
         let code = if problem.code.is_empty() {
             format!("http_{}", response.status)
@@ -680,6 +776,8 @@ impl<P: Platform> Core<P> {
             retry_after: response
                 .header("retry-after")
                 .and_then(|v| v.trim().parse().ok()),
+            // Only a well-formed id: it is shown and sent back to the server.
+            account_id: problem.account_id.filter(|id| uuid_bytes(id).is_some()),
         }
     }
 
@@ -1493,12 +1591,34 @@ impl<P: Platform> Core<P> {
                     .find(|text| !text.is_empty())
                     .map(|text| text.chars().take(140).collect())
                     .unwrap_or_default();
+                let (mut links, mut todos, mut todos_done, mut attachments) = (Vec::new(), 0, 0, 0);
+                for payload in content.iter().filter_map(|b| b.payload.as_ref()) {
+                    match payload.kind.as_str() {
+                        "attachment" => attachments += 1,
+                        "todo" => {
+                            todos += 1;
+                            if payload.attrs.get("done").map(String::as_str) == Some("true") {
+                                todos_done += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if payload.kind != "attachment" && payload.kind != "code" {
+                        links_in(&payload.text, &mut links);
+                    }
+                }
                 NoteSummary {
                     note_id: note_id.to_string(),
                     title,
                     folder: folder_of(header),
                     preview,
                     updated_ms: updated.get(note_id).copied().unwrap_or(0),
+                    tags: tags_of(header),
+                    pinned: pinned_of(header),
+                    links,
+                    todos,
+                    todos_done,
+                    attachments,
                 }
             })
             .collect();
@@ -1531,8 +1651,64 @@ impl<P: Platform> Core<P> {
                 .unwrap_or_default(),
             folder: folder_of(header),
             updated_ms,
+            tags: tags_of(header),
+            pinned: pinned_of(header),
             blocks: content.into_iter().filter_map(Self::view).collect(),
         })
+    }
+
+    /// Notes whose title or text contains `query` (ignoring case), most
+    /// recently changed first. Attachment names count, their files do not.
+    pub fn search(&self, query: &str) -> Vec<String> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return self.list_notes().into_iter().map(|n| n.note_id).collect();
+        }
+        let matching: BTreeSet<String> = {
+            let state = self.state.borrow();
+            state
+                .blocks
+                .values()
+                .filter(|b| {
+                    b.payload
+                        .as_ref()
+                        .is_some_and(|p| p.text.to_lowercase().contains(&query))
+                })
+                .map(|b| b.envelope.note_id.clone())
+                .collect()
+        };
+        self.list_notes()
+            .into_iter()
+            .map(|n| n.note_id)
+            .filter(|id| matching.contains(id))
+            .collect()
+    }
+
+    /// Replaces the tags of a note. A leading "#" is dropped.
+    pub async fn set_tags(&self, note_id: &str, tags: &[String]) -> Result<()> {
+        let tags = normalize_tags(tags)?;
+        self.edit_header(note_id, |payload| {
+            if tags.is_empty() {
+                payload.attrs.remove("tags");
+            } else {
+                payload.attrs.insert("tags".to_string(), tags.join("\n"));
+            }
+        })
+        .await
+    }
+
+    /// Pins a note to the top of the lists, or unpins it.
+    pub async fn set_pinned(&self, note_id: &str, pinned: bool) -> Result<()> {
+        self.edit_header(note_id, |payload| {
+            if pinned {
+                payload
+                    .attrs
+                    .insert("pinned".to_string(), "true".to_string());
+            } else {
+                payload.attrs.remove("pinned");
+            }
+        })
+        .await
     }
 
     /// A new note with an empty title and one empty paragraph, in `folder`
@@ -2290,5 +2466,33 @@ impl<P: Platform> Core<P> {
         }
         report.changed_notes = changed.into_iter().collect();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_are_found_in_order_without_duplicates() {
+        let mut links = Vec::new();
+        links_in(
+            "See [[Ryokan shortlist]] and [[ Budget ]], again [[ryokan SHORTLIST]].",
+            &mut links,
+        );
+        links_in("[[]] and [[unclosed", &mut links);
+        assert_eq!(links, ["Ryokan shortlist", "Budget"]);
+    }
+
+    #[test]
+    fn tags_are_trimmed_and_deduplicated() {
+        let given: Vec<String> = ["#travel", " Travel ", "", "idea", "#"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(normalize_tags(&given).unwrap(), ["travel", "idea"]);
+        let control = ["bad\ttag".to_string()];
+        assert!(normalize_tags(&control).is_err());
+        let many: Vec<String> = (0..=MAX_TAGS).map(|i| format!("t{i}")).collect();
+        assert!(normalize_tags(&many).is_err());
     }
 }

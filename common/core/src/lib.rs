@@ -19,6 +19,6 @@ pub mod order;
 
 pub use engine::{
     BlockView, Core, CoreError, DeviceInfo, EventsRequest, Login, NoteSummary, NoteView,
-    PairingRequest, PairingTicket, RecoveryKit, Status, SyncReport, MAX_ATTACHMENT_BYTES,
-    MAX_BLOCK_TEXT_BYTES,
+    PairingRequest, PairingTicket, Provider, RecoveryKit, SignInOptions, SignedIn, Status,
+    SyncReport, MAX_ATTACHMENT_BYTES, MAX_BLOCK_TEXT_BYTES,
 };

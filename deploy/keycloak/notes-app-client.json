@@ -1,7 +1,7 @@
 {
   "clientId": "notes-app",
   "name": "Notes",
-  "description": "Sign-in for the notes app. Public client: authorization code flow with PKCE, no secret.",
+  "description": "Sign-in for the notes app (web, desktop, Android). Public client: authorization code flow with PKCE, no secret. The desktop and Android apps receive the answer on a loopback address with a random port (RFC 8252).",
   "enabled": true,
   "protocol": "openid-connect",
   "publicClient": true,
@@ -14,7 +14,7 @@
   "fullScopeAllowed": false,
   "rootUrl": "https://notes.magical.rocks",
   "baseUrl": "/app/",
-  "redirectUris": ["https://notes.magical.rocks/app/"],
+  "redirectUris": ["https://notes.magical.rocks/app/", "http://127.0.0.1/*"],
   "webOrigins": ["https://notes.magical.rocks"],
   "attributes": {
     "pkce.code.challenge.method": "S256",

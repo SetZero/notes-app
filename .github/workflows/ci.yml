@@ -43,6 +43,10 @@ jobs:
           workspaces: |
             common/core
             client/web/wasm
+      - name: Check formatting
+        run: |
+          (cd common/core && cargo fmt --check)
+          (cd client/web/wasm && cargo fmt --check)
       - name: Lint the core
         working-directory: common/core
         run: cargo clippy --locked --all-targets -- -D warnings
@@ -63,6 +67,40 @@ jobs:
         run: |
           npm ci --ignore-scripts
           npm run build
+
+  desktop:
+    name: Slint shell and desktop app
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # Version and targets come from rust-toolchain.toml.
+      - name: Install the Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      # What Slint (fonts, windowing) and the Secret Service client link against.
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libdbus-1-dev pkg-config
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            client/shell
+            client/desktop
+      - name: Check formatting
+        run: |
+          (cd client/shell && cargo fmt --check)
+          (cd client/desktop && cargo fmt --check)
+          (cd client/android && cargo fmt --check)
+      - name: Lint and test the shell
+        working-directory: client/shell
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Lint and test the desktop app
+        working-directory: client/desktop
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
 
   test:
     name: Server
@@ -90,6 +128,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: server
+      - name: Check formatting
+        run: cargo fmt --check
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test with SQLite

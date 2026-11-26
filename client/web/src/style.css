@@ -17,8 +17,7 @@
   line-height: 1.5;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="night"] {
     --bg: #171716;
     --panel: #1f1f1d;
     --raised: #262624;
@@ -30,7 +29,6 @@
     --danger: #ff8a80;
     --warn-bg: #3d3110;
     --warn-text: #ffe29a;
-  }
 }
 
 * {
@@ -477,23 +475,6 @@ label textarea {
   color: var(--muted);
 }
 
-.block .tools {
-  display: flex;
-  align-items: center;
-  visibility: hidden;
-}
-
-.block:hover .tools,
-.block:focus-within .tools {
-  visibility: visible;
-}
-
-.block .tools select {
-  font-size: 0.75rem;
-  padding: 0.1rem 0.2rem;
-  color: var(--muted);
-}
-
 .tail {
   flex: 1;
   min-height: 6rem;
@@ -727,14 +708,6 @@ dialog > header {
     display: inline-block;
   }
 
-  /* No hover on a phone, and no room: only the block being edited has tools. */
-  .block .tools {
-    display: none;
-  }
-
-  .block:focus-within .tools {
-    display: flex;
-  }
 }
 
 /* =========================================================================
@@ -743,6 +716,7 @@ dialog > header {
    ========================================================================= */
 
 :root {
+  color-scheme: light;
   --bg: #fbf2df;
   --panel: #f4e6c9;
   --raised: #fffaee;
@@ -763,8 +737,8 @@ dialog > header {
   font-family: "Segoe UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="night"] {
+    color-scheme: dark;
     --bg: #10142a;
     --panel: #161b36;
     --raised: #20274a;
@@ -779,7 +753,6 @@ dialog > header {
     --warn-bg: #4a3712;
     --warn-text: #ffe0a0;
     --banner: url("./art/banner-night.webp");
-  }
 }
 
 ::selection {

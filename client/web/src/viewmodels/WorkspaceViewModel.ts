@@ -1,11 +1,21 @@
-// The signed-in app: the list of notes, which one is open, and the dialogs.
+// The signed-in app: the lists of notes, which ones are open, and the dialogs.
 
 import { CoreFailure, type Device, type NoteSummary, type Notes, type RecoveryKit, type SyncReport } from "../core";
 import { EditorViewModel } from "./EditorViewModel";
+import { PaletteViewModel } from "./PaletteViewModel";
 import { SyncController } from "./SyncController";
 import { ViewModel } from "./ViewModel";
 
 export type Dialog = "devices" | "add-device" | "recovery" | "sign-out" | null;
+
+/** Which notes the list shows: everything, a folder (and below), a tag, or the pinned ones. */
+export type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; path: string } | { kind: "tag"; tag: string };
+
+/** A second filter inside the scope, by what the notes contain. */
+export type ListFilter = "all" | "todos" | "files" | "links";
+
+/** What the main pane shows. */
+export type PaneView = "note" | "graph";
 
 /** Adding a device: show the QR code, look up the new device's number, confirm, done. */
 export interface AddDevice {
@@ -17,14 +27,34 @@ export interface AddDevice {
   busy: boolean;
 }
 
+export interface Folder {
+  path: string;
+  name: string;
+  depth: number;
+  /** Notes in this folder and below. */
+  count: number;
+}
+
+export interface Tag {
+  tag: string;
+  count: number;
+}
+
 export interface WorkspaceState {
   notes: NoteSummary[];
   query: string;
-  /** The folder whose notes are listed; `null` lists all notes. */
-  folder: string | null;
+  scope: Scope;
+  filter: ListFilter;
+  /** Open notes, in tab order. */
+  tabs: string[];
   selectedId: string | null;
   /** The editor of the selected note. Replaced when another note is opened. */
   editor: EditorViewModel | null;
+  view: PaneView;
+  /** Phones only: the sidebar slides in over the list. */
+  drawer: boolean;
+  /** Folders whose subfolders are hidden in the sidebar. */
+  collapsed: string[];
   dialog: Dialog;
   devices: Device[] | null;
   addDevice: AddDevice | null;
@@ -34,7 +64,9 @@ export interface WorkspaceState {
 }
 
 export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
+  private static readonly MAX_TABS = 8;
   public readonly sync: SyncController;
+  public readonly palette: PaletteViewModel;
   /** The secret in the QR code that is on screen. */
   private pairingSecret: string | null = null;
 
@@ -46,9 +78,14 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
     super({
       notes: notes.listNotes(),
       query: "",
-      folder: null,
+      scope: { kind: "all" },
+      filter: "all",
+      tabs: [],
       selectedId: null,
       editor: null,
+      view: "note",
+      drawer: false,
+      collapsed: [],
       dialog: null,
       devices: null,
       addDevice: null,
@@ -56,6 +93,7 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
       problem: null,
     });
     this.sync = new SyncController(notes, (report) => this.applyRemoteChanges(report));
+    this.palette = new PaletteViewModel(notes, this);
   }
 
   public start(): void {
@@ -70,54 +108,258 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
     return this.notes.status().account_id;
   }
 
-  // ---------------------------------------------------------------- notes
+  // ---------------------------------------------------------------- lists
 
-  /** The notes in the chosen folder (and its subfolders) matching the search box. */
+  /** The notes in the chosen scope matching the filter and the search box; pinned ones first. */
   public get visibleNotes(): NoteSummary[] {
-    const query = this.state.query.trim().toLowerCase();
-    const folder = this.state.folder;
-    return this.state.notes.filter(
+    const { scope, filter } = this.state;
+    const query = this.state.query.trim();
+    const found = query ? new Set(this.notes.search(query)) : null;
+    const listed = this.state.notes.filter(
       (n) =>
-        (folder === null || n.folder === folder || n.folder.startsWith(`${folder}/`)) &&
-        (!query || n.title.toLowerCase().includes(query) || n.preview.toLowerCase().includes(query)),
+        WorkspaceViewModel.inScope(n, scope) &&
+        (filter === "all" ||
+          (filter === "todos" && n.todos > 0) ||
+          (filter === "files" && n.attachments > 0) ||
+          (filter === "links" && n.links.length > 0)) &&
+        (found === null || found.has(n.note_id)),
     );
+    return [...listed.filter((n) => n.pinned), ...listed.filter((n) => !n.pinned)];
+  }
+
+  private static inScope(note: NoteSummary, scope: Scope): boolean {
+    switch (scope.kind) {
+      case "all":
+        return true;
+      case "pinned":
+        return note.pinned;
+      case "folder":
+        return note.folder === scope.path || note.folder.startsWith(`${scope.path}/`);
+      case "tag":
+        return note.tags.some((t) => t.toLowerCase() === scope.tag.toLowerCase());
+    }
+  }
+
+  /** A heading for the list: the folder's name, the tag, "Pinned" or "All notes". */
+  public get scopeTitle(): string {
+    const scope = this.state.scope;
+    switch (scope.kind) {
+      case "all":
+        return "All notes";
+      case "pinned":
+        return "Pinned";
+      case "folder":
+        return scope.path.split("/").at(-1) ?? scope.path;
+      case "tag":
+        return `#${scope.tag}`;
+    }
+  }
+
+  public get pinnedNotes(): NoteSummary[] {
+    return this.state.notes.filter((n) => n.pinned);
   }
 
   /**
    * Every folder that has a note in it or below it, sorted so that a folder
    * comes right before its subfolders. Folders are not stored on their own.
    */
-  public get folders(): string[] {
-    const all = new Set<string>();
+  public get folders(): Folder[] {
+    const counts = new Map<string, number>();
     for (const note of this.state.notes) {
       const parts = note.folder ? note.folder.split("/") : [];
-      for (let depth = 1; depth <= parts.length; depth += 1) all.add(parts.slice(0, depth).join("/"));
+      for (let depth = 1; depth <= parts.length; depth += 1) {
+        const path = parts.slice(0, depth).join("/");
+        counts.set(path, (counts.get(path) ?? 0) + 1);
+      }
     }
-    return [...all].sort((a, b) => a.localeCompare(b));
+    return [...counts.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, count]) => ({
+        path,
+        name: path.split("/").at(-1) ?? path,
+        depth: path.split("/").length - 1,
+        count,
+      }));
   }
 
-  public showFolder(folder: string | null): void {
-    this.setState({ folder });
+  /** Folders not hidden inside a collapsed one. */
+  public get shownFolders(): Folder[] {
+    const collapsed = this.state.collapsed;
+    return this.folders.filter((f) => !collapsed.some((c) => f.path.startsWith(`${c}/`)));
+  }
+
+  public hasSubfolders(path: string): boolean {
+    return this.state.notes.some((n) => n.folder.startsWith(`${path}/`));
+  }
+
+  public toggleFolder(path: string): void {
+    const collapsed = this.state.collapsed;
+    this.setState({
+      collapsed: collapsed.includes(path) ? collapsed.filter((c) => c !== path) : [...collapsed, path],
+    });
+  }
+
+  /** Every tag in use, most used first. */
+  public get tags(): Tag[] {
+    const counts = new Map<string, Tag>();
+    for (const note of this.state.notes) {
+      for (const tag of note.tags) {
+        const key = tag.toLowerCase();
+        const entry = counts.get(key) ?? { tag, count: 0 };
+        entry.count += 1;
+        counts.set(key, entry);
+      }
+    }
+    return [...counts.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+  }
+
+  public showScope(scope: Scope): void {
+    this.setState({ scope, drawer: false, view: "note" });
+  }
+
+  public setFilter(filter: ListFilter): void {
+    this.setState({ filter });
   }
 
   public setQuery(query: string): void {
     this.setState({ query });
   }
 
+  public setDrawer(drawer: boolean): void {
+    this.setState({ drawer });
+  }
+
+  public showView(view: PaneView): void {
+    this.setState({ view, drawer: false });
+  }
+
+  // ---------------------------------------------------------------- links
+
+  public summaryOf(noteId: string): NoteSummary | undefined {
+    return this.state.notes.find((n) => n.note_id === noteId);
+  }
+
+  /** The note a link "[[title]]" goes to: the newest one with that title. */
+  public findByTitle(title: string): NoteSummary | undefined {
+    const key = title.trim().toLowerCase();
+    return this.state.notes.find((n) => n.title.trim().toLowerCase() === key);
+  }
+
+  /** Notes that link to this one. */
+  public backlinks(noteId: string): NoteSummary[] {
+    const title = this.summaryOf(noteId)?.title.trim().toLowerCase();
+    if (!title) return [];
+    return this.state.notes.filter((n) => n.note_id !== noteId && n.links.some((l) => l.trim().toLowerCase() === title));
+  }
+
+  /** Follows a link: opens the note with that title, or creates it. */
+  public async openLink(title: string): Promise<void> {
+    const target = this.findByTitle(title);
+    if (target) {
+      await this.select(target.note_id);
+      return;
+    }
+    try {
+      const note = await this.notes.createNote(this.state.editor?.state.folder ?? "");
+      await this.notes.setTitle(note.note_id, title.trim());
+      this.afterLocalChange();
+      await this.select(note.note_id);
+    } catch (error) {
+      this.setState({ problem: `The linked note could not be created (${CoreFailure.from(error).code}).` });
+    }
+  }
+
+  // ---------------------------------------------------------------- notes
+
   public async select(noteId: string | null): Promise<void> {
-    if (noteId === this.state.selectedId) return;
+    if (noteId === this.state.selectedId) {
+      if (this.state.view !== "note") this.setState({ view: "note" });
+      return;
+    }
     const previous = this.state.editor;
+    let tabs = this.state.tabs;
+    if (noteId && !tabs.includes(noteId)) {
+      // A new tab goes right of the current one; the oldest one beyond the limit closes.
+      const at = this.state.selectedId ? tabs.indexOf(this.state.selectedId) + 1 : tabs.length;
+      tabs = [...tabs.slice(0, at), noteId, ...tabs.slice(at)];
+      if (tabs.length > WorkspaceViewModel.MAX_TABS) tabs = tabs.filter((t) => t !== tabs.find((x) => x !== noteId));
+    }
     this.setState({
       selectedId: noteId,
-      editor: noteId ? new EditorViewModel(this.notes, noteId, () => this.afterLocalChange()) : null,
+      tabs,
+      view: "note",
+      drawer: false,
+      editor: noteId ? new EditorViewModel(this.notes, noteId, () => this.afterLocalChange(), () => this.state.notes.map((n) => n.title)) : null,
     });
     await previous?.dispose();
   }
 
+  public async closeTab(noteId: string): Promise<void> {
+    const tabs = this.state.tabs;
+    const index = tabs.indexOf(noteId);
+    if (index < 0) return;
+    const remaining = tabs.filter((t) => t !== noteId);
+    if (noteId === this.state.selectedId) {
+      this.setState({ tabs: remaining });
+      // The neighbour takes over, as in a browser.
+      await this.select(remaining[index] ?? remaining[index - 1] ?? null);
+    } else {
+      this.setState({ tabs: remaining });
+    }
+  }
+
+  /** The first few to-dos of a note, for its card on the phone's home screen. */
+  public todoPreview(noteId: string, count = 3): { text: string; done: boolean }[] {
+    const note = this.notes.getNote(noteId);
+    if (!note) return [];
+    return note.blocks
+      .filter((b) => b.kind === "todo" && b.text.trim() !== "")
+      .slice(0, count)
+      .map((b) => ({ text: b.text, done: b.attrs.done === "true" }));
+  }
+
+  /** "Thu 26 Nov 2026": the title of today's page. */
+  public static todayTitle(date = new Date()): string {
+    return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(date).replace(/,/g, "");
+  }
+
+  /** Opens today's page in the Journal folder, making it first if needed. */
+  public async openToday(): Promise<void> {
+    const title = WorkspaceViewModel.todayTitle();
+    const existing = this.state.notes.find((n) => n.folder === "Journal" && n.title === title);
+    if (existing) {
+      await this.select(existing.note_id);
+      return;
+    }
+    try {
+      const note = await this.notes.createNote("Journal");
+      await this.notes.setTitle(note.note_id, title);
+      this.afterLocalChange();
+      await this.select(note.note_id);
+      this.state.editor?.focusBlock(note.blocks[0]?.block_id ?? "title");
+    } catch (error) {
+      this.setState({ problem: `Today's page could not be created (${CoreFailure.from(error).code}).` });
+    }
+  }
+
+  /** A new note that starts as a to-do list. */
+  public async createTodoNote(): Promise<void> {
+    await this.createNote();
+    const editor = this.state.editor;
+    const first = editor?.state.blocks[0];
+    if (editor && first) {
+      editor.setKind(first.block_id, "todo");
+      editor.focusTitle();
+    }
+  }
+
   public async createNote(): Promise<void> {
     try {
-      const note = await this.notes.createNote(this.state.folder ?? "");
-      this.setState({ query: "" });
+      const scope = this.state.scope;
+      const note = await this.notes.createNote(scope.kind === "folder" ? scope.path : "");
+      if (scope.kind === "tag") await this.notes.setTags(note.note_id, [scope.tag]);
+      if (scope.kind === "pinned") await this.notes.setPinned(note.note_id, true);
+      this.setState({ query: "", filter: "all" });
       this.afterLocalChange();
       await this.select(note.note_id);
       this.state.editor?.focusTitle();
@@ -132,7 +374,7 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
     const noteId = this.state.selectedId;
     if (!noteId) return;
     try {
-      await this.select(null);
+      await this.closeTab(noteId);
       await this.notes.deleteNote(noteId);
       this.afterLocalChange();
     } catch (error) {
@@ -149,10 +391,15 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
 
   private refreshNotes(): void {
     const notes = this.notes.listNotes();
-    // A folder disappears with its last note; do not keep showing it empty.
-    const folder = this.state.folder;
-    const exists = folder === null || notes.some((n) => n.folder === folder || n.folder.startsWith(`${folder}/`));
-    this.setState({ notes, folder: exists ? folder : null });
+    // A folder or tag disappears with its last note; do not keep showing it empty.
+    const scope = this.state.scope;
+    const exists = scope.kind === "all" || scope.kind === "pinned" || notes.some((n) => WorkspaceViewModel.inScope(n, scope));
+    const live = new Set(notes.map((n) => n.note_id));
+    this.setState({
+      notes,
+      scope: exists ? scope : { kind: "all" },
+      tabs: this.state.tabs.filter((t) => live.has(t) || t === this.state.selectedId),
+    });
   }
 
   private applyRemoteChanges(report: SyncReport): void {
@@ -165,7 +412,7 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
 
   public open(dialog: Dialog): void {
     this.endPairing();
-    this.setState({ dialog, kit: null, devices: null, problem: null });
+    this.setState({ dialog, kit: null, devices: null, problem: null, drawer: false });
     if (dialog === "devices") void this.loadDevices();
     if (dialog === "add-device") this.showPairingCode();
   }
@@ -304,8 +551,6 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
         return "The server cannot be reached right now.";
       case "unauthorized":
         return "This device was removed from the account.";
-      case "rate_limited":
-        return "Too many requests. Please wait a moment.";
       default:
         return `That did not work (${failure.code}).`;
     }

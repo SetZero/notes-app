@@ -1,0 +1,1063 @@
+// The phone layout (the v2 mockup's MobileHome and MobileEditor, 390 x 844):
+// one screen at a time. Home: banner, search, capture tiles, folders, the
+// notes as cards, the bottom navigation. A note: top bar, chips, the note,
+// the formatting bar. The rest of the sidebar is in a drawer.
+
+import { Theme, Icons, Layout } from "theme.slint";
+import { Shell, FolderItem, PhoneCard, TodoPreview } from "shell.slint";
+import { Icon, IconButton, Brand, Field, Notice, InkScroll, MenuItem, MenuBox } from "controls.slint";
+import { Pill, MenuChip, Sidebar } from "sidebar.slint";
+import { AddTag, EditorColumn } from "notepane.slint";
+import { GraphPane } from "graph.slint";
+
+// An uppercase heading with an optional link on the right.
+component Heading inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> link;
+    callback link-clicked();
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 14px;
+    padding-bottom: 6px;
+    Text {
+        text: root.text;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.9px;
+        color: Theme.muted;
+        horizontal-stretch: 1;
+        vertical-alignment: bottom;
+    }
+
+    if root.link != "": Rectangle {
+        min-width: 44px;
+        accessible-role: button;
+        accessible-label: root.link;
+        accessible-action-default => {
+            root.link-clicked();
+        }
+        Text {
+            text: root.link;
+            font-size: 12px;
+            color: Theme.accent-2;
+            horizontal-alignment: right;
+            vertical-alignment: bottom;
+        }
+
+        TouchArea {
+            clicked => {
+                root.link-clicked();
+            }
+        }
+    }
+}
+
+// A capture tile: 64px, ink border; `strong` is the filled indigo one.
+component Tile inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> strong;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    height: 64px;
+    border-radius: 8px;
+    border-width: 1.5px;
+    border-color: Theme.ink;
+    background: root.strong ? Theme.accent-2 : touch.pressed ? Theme.panel : Theme.raised;
+    drop-shadow-color: root.strong ? Theme.ink : transparent;
+    drop-shadow-blur: 0px;
+    drop-shadow-offset-x: 2px;
+    drop-shadow-offset-y: 2px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 20px;
+                color: root.strong ? Theme.accent-text : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.strong ? Theme.accent-text : Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component FolderTile inherits Rectangle {
+    in property <FolderItem> folder;
+    property <bool> current: Shell.filter-kind == "folder" && Shell.filter-value == root.folder.path;
+    accessible-role: button;
+    accessible-label: root.folder.name;
+    accessible-action-default => {
+        Shell.show-folder(root.folder.path);
+    }
+    border-radius: 8px;
+    border-width: root.current ? 1.5px : 1px;
+    border-color: root.current ? Theme.ink : Theme.line;
+    background: root.current ? Theme.raised : Theme.panel;
+    clip: true;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 2px;
+        Icon {
+            source: Icons.folder;
+            size: 20px;
+            color: root.current ? Theme.accent : Theme.accent-2;
+        }
+
+        Text {
+            text: root.folder.name;
+            font-weight: 700;
+            font-size: 14px;
+            color: Theme.text;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.folder.count == 1 ? "1 note" : root.folder.count + " notes";
+            font-size: 12px;
+            color: Theme.muted;
+        }
+    }
+
+    // inset 0 -4px 0 var(--accent)
+    if root.current: Rectangle {
+        y: parent.height - 4px;
+        height: 4px;
+        background: Theme.accent;
+    }
+    TouchArea {
+        clicked => {
+            Shell.show-folder(root.folder.path);
+        }
+    }
+}
+
+component SmallCheck inherits Rectangle {
+    in property <bool> done;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: Theme.ink;
+    background: root.done ? Theme.accent : Theme.raised;
+}
+
+// A note on the home screen: ink border, 3px hard shadow.
+component Card inherits Rectangle {
+    in property <PhoneCard> card;
+    accessible-role: button;
+    accessible-label: root.card.title == "" ? "Untitled" : root.card.title;
+    accessible-action-default => {
+        Shell.select-note(root.card.id);
+    }
+    border-radius: 8px;
+    border-width: 1.5px;
+    border-color: Theme.ink;
+    background: Theme.raised;
+    drop-shadow-color: Theme.ink;
+    drop-shadow-blur: 0px;
+    drop-shadow-offset-x: 3px;
+    drop-shadow-offset-y: 3px;
+    clip: true;
+    VerticalLayout {
+        if root.card.has-picture: Rectangle {
+            height: 62px;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.card.picture;
+                image-fit: cover;
+            }
+
+            Rectangle {
+                y: parent.height - 1.5px;
+                height: 1.5px;
+                background: Theme.ink;
+            }
+        }
+        VerticalLayout {
+            padding: 10px;
+            padding-top: root.card.has-picture ? 8px : 10px;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.card.title == "" ? "Untitled" : root.card.title;
+                    font-family: Theme.display-font;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+
+                if root.card.pinned: VerticalLayout {
+                    alignment: start;
+                    Icon {
+                        source: Icons.pin-filled;
+                        size: 16px;
+                        color: Theme.accent;
+                    }
+                }
+            }
+
+            for todo in root.card.todos: HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    SmallCheck {
+                        done: todo.done;
+                    }
+                }
+
+                if !todo.done: Text {
+                    text: todo.text;
+                    font-size: 13px;
+                    color: Theme.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if todo.done: StyledText {
+                    text: @markdown("~~\{todo.text}~~");
+                    default-font-size: 13px;
+                    default-color: Theme.muted;
+                    max-lines: 1;
+                    horizontal-stretch: 1;
+                }
+            }
+            if root.card.todos.length == 0 && root.card.preview != "" && !root.card.has-picture: Text {
+                text: root.card.preview;
+                font-size: 13px;
+                color: Theme.muted;
+                wrap: word-wrap;
+                overflow: elide;
+                max-height: 3 * 18px;
+            }
+            Text {
+                text: root.card.meta;
+                font-size: 12px;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+    }
+
+    TouchArea {
+        clicked => {
+            Shell.select-note(root.card.id);
+        }
+    }
+}
+
+// The bottom navigation: Notes, Today, +, Search, Graph.
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> current;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    min-height: 44px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 20px;
+                color: root.current ? Theme.accent-ink : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: root.current ? 700 : 400;
+            color: root.current ? Theme.accent-ink : Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component BottomNav inherits Rectangle {
+    in property <string> current: "notes";
+    height: 68px + Layout.inset-bottom;
+    background: Theme.panel;
+    Rectangle {
+        y: 0px;
+        height: 2px;
+        background: Theme.ink;
+    }
+
+    HorizontalLayout {
+        y: 2px;
+        height: 66px;
+        padding-left: 8px;
+        padding-right: 8px;
+        NavItem {
+            horizontal-stretch: 1;
+            text: "Notes";
+            icon: Icons.file-text;
+            current: root.current == "notes";
+            clicked => {
+                Shell.show-all();
+                Shell.phone-note-open = false;
+            }
+        }
+
+        NavItem {
+            horizontal-stretch: 1;
+            text: "Today";
+            icon: Icons.calendar;
+            clicked => {
+                Shell.open-today();
+            }
+        }
+
+        // room for the round button
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        NavItem {
+            horizontal-stretch: 1;
+            text: "Search";
+            icon: Icons.search;
+            clicked => {
+                Shell.open-palette();
+            }
+        }
+
+        NavItem {
+            horizontal-stretch: 1;
+            text: "Graph";
+            icon: Icons.graph;
+            current: root.current == "graph";
+            clicked => {
+                Shell.show-graph();
+            }
+        }
+    }
+
+    // The raised vermilion +.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 2px + (66px - 54px) / 2 - 26px + 6px;
+        width: 54px;
+        height: 54px;
+        border-radius: 27px;
+        border-width: 2px;
+        border-color: Theme.ink;
+        background: Theme.accent;
+        drop-shadow-color: Theme.ink;
+        drop-shadow-blur: 0px;
+        drop-shadow-offset-x: 3px;
+        drop-shadow-offset-y: 3px;
+        accessible-role: button;
+        accessible-label: "New note";
+        accessible-action-default => {
+            Shell.new-note();
+        }
+        Icon {
+            source: Icons.plus;
+            size: 26px;
+            color: Theme.accent-text;
+        }
+
+        TouchArea {
+            clicked => {
+                Shell.new-note();
+            }
+        }
+    }
+}
+
+component PhoneHome inherits Rectangle {
+    callback open-drawer();
+    background: Theme.bg;
+    VerticalLayout {
+        scroll := InkScroll {
+            vertical-stretch: 1;
+            content-height: column.preferred-height;
+            column := VerticalLayout {
+                width: scroll.visible-width + 8px;
+                alignment: start;
+                // header.banner: the art fading into the background
+                Rectangle {
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: Theme.banner;
+                        image-fit: cover;
+                    }
+
+                    Rectangle {
+                        background: @linear-gradient(180deg, Theme.bg.transparentize(1) 30%, Theme.bg 100%);
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 6px;
+                        padding-top: 74px + Layout.inset-top;
+                        padding-bottom: 8px;
+                        spacing: 8px;
+                        // ☰: everything the home screen has no room for.
+                        VerticalLayout {
+                            alignment: end;
+                            IconButton {
+                                icon: Icons.menu;
+                                label: "Folders and tags";
+                                size: 22px;
+                                pad: 11px;
+                                icon-color: Theme.text;
+                                clicked => {
+                                    root.open-drawer();
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: end;
+                            horizontal-stretch: 1;
+                            Brand {
+                                font-size: 28px;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: end;
+                            padding-bottom: 12px;
+                            Pill { }
+                        }
+
+                        VerticalLayout {
+                            alignment: end;
+                            MenuChip {
+                                width: 44px;
+                                height: 44px;
+                                plain: true;
+                            }
+                        }
+                    }
+                }
+
+                // The search field: ink border, hard shadow.
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 4px;
+                    Rectangle {
+                        height: 44px;
+                        border-radius: 8px;
+                        border-width: 1.5px;
+                        border-color: Theme.ink;
+                        background: Theme.raised;
+                        drop-shadow-color: Theme.ink;
+                        drop-shadow-blur: 0px;
+                        drop-shadow-offset-x: 2px;
+                        drop-shadow-offset-y: 2px;
+                        Field {
+                            x: 1.5px;
+                            y: 1.5px;
+                            width: parent.width - 3px;
+                            height: parent.height - 3px;
+                            border-width: 0px;
+                            background: transparent;
+                            ring: false;
+                            icon: Icons.search;
+                            has-icon: true;
+                            pad-x: 12px;
+                            placeholder: "Search notes and tags";
+                            font-size: 14px;
+                            edited(text) => {
+                                Shell.search(text);
+                            }
+                        }
+                    }
+                }
+
+                Heading {
+                    text: "CAPTURE";
+                }
+
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    Tile {
+                        width: (parent.width - 32px - 24px) / 4;
+                        text: "Text";
+                        icon: Icons.file-text;
+                        clicked => {
+                            Shell.new-note();
+                        }
+                    }
+
+                    Tile {
+                        width: (parent.width - 32px - 24px) / 4;
+                        text: "To-do";
+                        icon: Icons.checkbox;
+                        strong: true;
+                        clicked => {
+                            Shell.new-todo-note();
+                        }
+                    }
+
+                    Tile {
+                        width: (parent.width - 32px - 24px) / 4;
+                        text: "Search";
+                        icon: Icons.search;
+                        clicked => {
+                            Shell.open-palette();
+                        }
+                    }
+
+                    Tile {
+                        width: (parent.width - 32px - 24px) / 4;
+                        text: "Pinned";
+                        icon: Icons.pin;
+                        clicked => {
+                            Shell.show-pinned();
+                        }
+                    }
+                }
+
+                if Shell.phone-folders.length > 0: Heading {
+                    text: "FOLDERS";
+                    link: "All " + Shell.folder-count;
+                    link-clicked => {
+                        root.open-drawer();
+                    }
+                }
+                if Shell.phone-folders.length > 0: HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    for folder in Shell.phone-folders: FolderTile {
+                        width: (parent.width - 32px - 16px) / 3;
+                        folder: folder;
+                    }
+                    // Keep three columns when there are fewer folders.
+                    for i in 3 - Shell.phone-folders.length: Rectangle {
+                        width: (parent.width - 32px - 16px) / 3;
+                    }
+                }
+
+                Heading {
+                    text: Shell.filter-kind == "all" ? "PINNED AND RECENT" : Shell.list-title;
+                    link: Shell.filter-kind == "all" ? "" : "All notes";
+                    link-clicked => {
+                        Shell.show-all();
+                    }
+                }
+
+                if Shell.workspace-problem != "": HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 8px;
+                    Notice {
+                        text: Shell.workspace-problem;
+                        dismissed => {
+                            Shell.dismiss-workspace-problem();
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-bottom: 24px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        width: (parent.width - 32px - 10px) / 2;
+                        spacing: 10px;
+                        alignment: start;
+                        for card in Shell.phone-left: Card {
+                            card: card;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        width: (parent.width - 32px - 10px) / 2;
+                        spacing: 10px;
+                        alignment: start;
+                        for card in Shell.phone-right: Card {
+                            card: card;
+                        }
+                    }
+                }
+
+                if Shell.notes.length == 0: Text {
+                    text: Shell.empty-text;
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        BottomNav {
+            current: Shell.view == "graph" ? "graph" : "notes";
+        }
+    }
+}
+
+// A 44px icon button for the top bar.
+component BarButton inherits IconButton {
+    size: 20px;
+    pad: 12px;
+    icon-color: Theme.text;
+}
+
+component FormatButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> on;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: root.on ? Theme.raised : transparent;
+    border-width: root.on ? 1.5px : 0px;
+    border-color: Theme.ink;
+    Icon {
+        source: root.icon;
+        size: 20px;
+        color: Theme.text;
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component PhoneNote inherits Rectangle {
+    background: Theme.bg;
+    property <int> rev: Shell.note-rev;
+    property <bool> editing-folder;
+    VerticalLayout {
+        // header: ‹ Notes, pin, ⋯
+        HorizontalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            padding-top: 8px + Layout.inset-top;
+            padding-bottom: 4px;
+            Rectangle {
+                height: 44px;
+                accessible-role: button;
+                accessible-label: "Back to the notes";
+                accessible-action-default => {
+                    Shell.phone-note-open = false;
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 2px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.chevron-left;
+                            size: 20px;
+                        }
+                    }
+
+                    Text {
+                        text: "Notes";
+                        font-weight: 600;
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                TouchArea {
+                    clicked => {
+                        Shell.phone-note-open = false;
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            BarButton {
+                icon: Shell.note-pinned ? Icons.pin-filled : Icons.pin;
+                label: Shell.note-pinned ? "Unpin note" : "Pin note";
+                icon-color: Shell.note-pinned ? Theme.accent : Theme.text;
+                clicked => {
+                    Shell.toggle-pin();
+                }
+            }
+
+            more := BarButton {
+                icon: Icons.dots;
+                label: "More";
+                clicked => {
+                    more-menu.show();
+                }
+            }
+        }
+
+        // folder chip, tag chips, + tag
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 8px;
+            spacing: 6px;
+            alignment: start;
+            if !root.editing-folder: Rectangle {
+                height: 32px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.line;
+                background: Theme.raised;
+                accessible-role: button;
+                accessible-label: "Folder";
+                accessible-action-default => {
+                    root.editing-folder = true;
+                }
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    spacing: 5px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Icons.folder;
+                            size: 14px;
+                        }
+                    }
+
+                    Text {
+                        text: Shell.note-folder == "" ? "No folder" : Shell.note-folder;
+                        font-size: 12px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.editing-folder = true;
+                    }
+                }
+            }
+            if root.editing-folder: Field {
+                width: 160px;
+                text: Shell.note-folder;
+                placeholder: "Work/Plans";
+                font-size: 12px;
+                pad-y: 6px;
+                init => {
+                    self.focus-input();
+                }
+                accepted(text) => {
+                    Shell.folder-committed(text);
+                    root.editing-folder = false;
+                }
+                left(text) => {
+                    Shell.folder-committed(text);
+                    root.editing-folder = false;
+                }
+            }
+            for tag in Shell.note-tags: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.ink;
+                    background: Theme.accent-2;
+                    accessible-role: button;
+                    accessible-label: "Remove tag " + tag;
+                    accessible-action-default => {
+                        Shell.remove-tag(tag);
+                    }
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 6px;
+                        spacing: 4px;
+                        Text {
+                            text: "#" + tag;
+                            font-size: 12px;
+                            color: Theme.bg;
+                            vertical-alignment: center;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: Icons.x;
+                                size: 12px;
+                                color: Theme.bg;
+                            }
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            Shell.remove-tag(tag);
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                AddTag { }
+            }
+        }
+
+        if Shell.note-gone: HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            Notice {
+                text: "This note was deleted on another device.";
+                closable: false;
+            }
+        }
+
+        EditorColumn {
+            vertical-stretch: 1;
+        }
+
+        // Encrypted · synced
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.lock;
+                    size: 14px;
+                    color: Theme.muted;
+                }
+            }
+
+            Text {
+                text: "Encrypted · " + Shell.sync-label;
+                font-size: 12px;
+                color: Theme.muted;
+            }
+        }
+
+        // The formatting bar.
+        Rectangle {
+            height: 56px + max(Layout.inset-bottom, 0px);
+            background: Theme.panel;
+            Rectangle {
+                y: 0px;
+                height: 2px;
+                background: Theme.ink;
+            }
+
+            HorizontalLayout {
+                y: 2px;
+                height: 54px;
+                padding-left: 6px;
+                padding-right: 6px;
+                alignment: space-between;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 44px;
+                        height: 44px;
+                        border-radius: 8px;
+                        border-width: 1.5px;
+                        border-color: Theme.ink;
+                        background: Theme.accent;
+                        drop-shadow-color: Theme.ink;
+                        drop-shadow-blur: 0px;
+                        drop-shadow-offset-x: 2px;
+                        drop-shadow-offset-y: 2px;
+                        accessible-role: button;
+                        accessible-label: "Insert a block";
+                        accessible-action-default => {
+                            insert.show();
+                        }
+                        Icon {
+                            source: Icons.plus;
+                            size: 20px;
+                            color: Theme.accent-text;
+                        }
+
+                        TouchArea {
+                            clicked => {
+                                insert.show();
+                            }
+                        }
+                    }
+                }
+
+                for entry in [
+                    { kind: "heading", label: "Heading", icon: Icons.heading },
+                    { kind: "todo", label: "To-do list", icon: Icons.checkbox },
+                    { kind: "bullet", label: "Bulleted list", icon: Icons.list },
+                    { kind: "numbered", label: "Numbered list", icon: Icons.list-numbers },
+                    { kind: "quote", label: "Quote", icon: Icons.quote },
+                ]: VerticalLayout {
+                    alignment: center;
+                    FormatButton {
+                        icon: entry.icon;
+                        label: entry.label;
+                        on: Shell.focused-kind == entry.kind;
+                        clicked => {
+                            Shell.format-block(entry.kind);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    more-menu := PopupWindow {
+        x: root.width - 200px;
+        y: 52px + Layout.inset-top;
+        width: 188px;
+        MenuBox {
+            VerticalLayout {
+                padding: 4.8px;
+                if Shell.can-attach: MenuItem {
+                    text: "Attach a file";
+                    icon: Icons.paperclip;
+                    clicked => {
+                        more-menu.close();
+                        Shell.attach();
+                    }
+                }
+                MenuItem {
+                    text: "Delete note";
+                    icon: Icons.trash;
+                    danger: true;
+                    clicked => {
+                        more-menu.close();
+                        Shell.open-dialog("delete-note");
+                    }
+                }
+            }
+        }
+    }
+
+    insert := PopupWindow {
+        x: 6px;
+        y: root.height - 56px - Layout.inset-bottom - 8 * 34px - 20px;
+        width: 210px;
+        MenuBox {
+            VerticalLayout {
+                padding: 4.8px;
+                for entry in [
+                    { kind: "paragraph", label: "Text", icon: Icons.pilcrow },
+                    { kind: "heading", label: "Heading", icon: Icons.heading },
+                    { kind: "todo", label: "To-do", icon: Icons.checkbox },
+                    { kind: "bullet", label: "Bulleted list", icon: Icons.list },
+                    { kind: "numbered", label: "Numbered list", icon: Icons.list-numbers },
+                    { kind: "quote", label: "Quote", icon: Icons.quote },
+                    { kind: "callout", label: "Callout", icon: Icons.info },
+                    { kind: "code", label: "Code", icon: Icons.code },
+                ]: MenuItem {
+                    text: entry.label;
+                    icon: entry.icon;
+                    clicked => {
+                        insert.close();
+                        Shell.insert-block(entry.kind);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One screen at a time, with the sidebar as a drawer.
+export component PhoneWorkspace inherits Rectangle {
+    property <bool> drawer;
+    background: Theme.bg;
+    init => {
+        Layout.phone = true;
+    }
+    if Shell.view == "graph": VerticalLayout {
+        padding-top: Layout.inset-top;
+        GraphPane {
+            vertical-stretch: 1;
+        }
+
+        BottomNav {
+            current: "graph";
+        }
+    }
+    if Shell.view != "graph" && !(Shell.phone-note-open && Shell.has-note): PhoneHome {
+        open-drawer => {
+            root.drawer = true;
+        }
+    }
+    if Shell.view != "graph" && Shell.phone-note-open && Shell.has-note: PhoneNote { }
+
+    if root.drawer: Rectangle {
+        background: #00000059;
+        TouchArea {
+            clicked => {
+                root.drawer = false;
+            }
+        }
+    }
+    if root.drawer: Rectangle {
+        x: 0px;
+        width: min(304px, root.width * 0.88);
+        background: Theme.panel;
+        drop-shadow-color: Theme.ink;
+        drop-shadow-blur: 0px;
+        drop-shadow-offset-x: 6px;
+        Sidebar {
+            y: Layout.inset-top;
+            height: parent.height - Layout.inset-top - Layout.inset-bottom;
+        }
+
+        // Choosing a folder, tag or view closes the drawer.
+        property <string> key: Shell.filter-kind + "/" + Shell.filter-value + "/" + Shell.view + "/" + Shell.selected-id;
+        changed key => {
+            root.drawer = false;
+        }
+    }
+}

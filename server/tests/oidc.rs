@@ -42,10 +42,17 @@ impl MockIdp {
             "kty": "OKP", "crv": "Ed25519", "x": public, "kid": "key-1", "use": "sig", "alg": "EdDSA",
         }]});
         let router = Router::new()
-            .route("/.well-known/openid-configuration", get(move || async move { Json(discovery) }))
+            .route(
+                "/.well-known/openid-configuration",
+                get(move || async move { Json(discovery) }),
+            )
             .route("/jwks", get(move || async move { Json(jwks) }));
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-        Self { issuer, key, rogue_key }
+        Self {
+            issuer,
+            key,
+            rogue_key,
+        }
     }
 
     fn config(&self) -> OidcConfig {
@@ -90,7 +97,12 @@ async fn oidc_app(idp: &MockIdp, mode: EnrollmentMode) -> TestApp {
 
 async fn nonce(app: &TestApp) -> String {
     let (status, body) = app
-        .call(Method::POST, "/v1/auth/oidc/nonce", None, Some(json!({ "provider": "mock" })))
+        .call(
+            Method::POST,
+            "/v1/auth/oidc/nonce",
+            None,
+            Some(json!({ "provider": "mock" })),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     body["nonce"].as_str().unwrap().to_owned()
@@ -122,7 +134,9 @@ async fn oidc_login_creates_an_account_once_per_identity() {
     let token = idp.sign(&idp.claims("alice", &nonce(&app).await));
     let (status, created) = enroll(&app, &token).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let (status, _) = app.pull(created["token"].as_str().unwrap(), "since=0").await;
+    let (status, _) = app
+        .pull(created["token"].as_str().unwrap(), "since=0")
+        .await;
     assert_eq!(status, StatusCode::OK);
 
     // Replaying the same ID token fails: its nonce is used up.
@@ -164,7 +178,10 @@ async fn forged_or_unsuitable_id_tokens_are_rejected() {
     let mut cases: Vec<(&str, String)> = Vec::new();
 
     let mut c = idp.claims("mallory", &nonce(&app).await);
-    cases.push(("signed with a key the provider does not publish", idp.sign_with(&idp.rogue_key, &c)));
+    cases.push((
+        "signed with a key the provider does not publish",
+        idp.sign_with(&idp.rogue_key, &c),
+    ));
 
     c = idp.claims("mallory", &nonce(&app).await);
     c["aud"] = json!("some-other-client");
@@ -225,7 +242,10 @@ async fn forged_or_unsuitable_id_tokens_are_rejected() {
         let (status, body) = enroll(&app, &token).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{what}: {body}");
         assert_eq!(body["code"], "forbidden", "{what}");
-        assert!(body.get("detail").is_none(), "{what}: the reason must not leak to the client");
+        assert!(
+            body.get("detail").is_none(),
+            "{what}: the reason must not leak to the client"
+        );
     }
 
     let (status, body) = app
@@ -247,7 +267,10 @@ async fn forged_or_unsuitable_id_tokens_are_rejected() {
 async fn required_claim_gates_enrollment() {
     let idp = MockIdp::start().await;
     let mut provider = idp.config();
-    provider.required_claim = Some(RequiredClaim { name: "groups".into(), value: "notes-users".into() });
+    provider.required_claim = Some(RequiredClaim {
+        name: "groups".into(),
+        value: "notes-users".into(),
+    });
     let app = app_with(move |c| {
         c.enrollment.mode = EnrollmentMode::Oidc;
         c.oidc = vec![provider];
@@ -277,7 +300,10 @@ async fn recovery_of_an_oidc_account_needs_phrase_and_login() {
     let token = idp.sign(&idp.claims("dave", &nonce(&app).await));
     let (status, created) = enroll(&app, &token).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
-    let path = format!("/v1/accounts/{}/recover", created["account_id"].as_str().unwrap());
+    let path = format!(
+        "/v1/accounts/{}/recover",
+        created["account_id"].as_str().unwrap()
+    );
     let recover = |oidc: Option<String>, verifier: [u8; 32]| {
         let mut body = json!({ "device_name": "phone", "recovery_verifier": b64(&verifier) });
         if let Some(id_token) = oidc {
@@ -287,22 +313,45 @@ async fn recovery_of_an_oidc_account_needs_phrase_and_login() {
     };
 
     // Recovery phrase alone is not enough for an account bound to an identity.
-    let (status, _) = app.call(Method::POST, &path, None, Some(recover(None, [9u8; 32]))).await;
+    let (status, _) = app
+        .call(Method::POST, &path, None, Some(recover(None, [9u8; 32])))
+        .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // A login as someone else does not help either.
     let other = idp.sign(&idp.claims("eve", &nonce(&app).await));
-    let (status, _) = app.call(Method::POST, &path, None, Some(recover(Some(other), [9u8; 32]))).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &path,
+            None,
+            Some(recover(Some(other), [9u8; 32])),
+        )
+        .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // The right login with the wrong phrase fails.
     let login = idp.sign(&idp.claims("dave", &nonce(&app).await));
-    let (status, _) = app.call(Method::POST, &path, None, Some(recover(Some(login), [1u8; 32]))).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &path,
+            None,
+            Some(recover(Some(login), [1u8; 32])),
+        )
+        .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // Both together work.
     let login = idp.sign(&idp.claims("dave", &nonce(&app).await));
-    let (status, body) = app.call(Method::POST, &path, None, Some(recover(Some(login), [9u8; 32]))).await;
+    let (status, body) = app
+        .call(
+            Method::POST,
+            &path,
+            None,
+            Some(recover(Some(login), [9u8; 32])),
+        )
+        .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
     // In "either" mode the invite code still works for accounts without an identity.
@@ -316,7 +365,11 @@ async fn web_app_may_reach_the_identity_provider_and_nothing_else() {
     let idp = MockIdp::start().await;
     let provider = idp.config();
     let web = tempfile::tempdir().unwrap();
-    std::fs::write(web.path().join("index.html"), "<!doctype html><title>Notes</title>").unwrap();
+    std::fs::write(
+        web.path().join("index.html"),
+        "<!doctype html><title>Notes</title>",
+    )
+    .unwrap();
     let dir = web.path().to_path_buf();
     let app = app_with(move |c| {
         c.server.static_dir = Some(dir);
@@ -325,10 +378,22 @@ async fn web_app_may_reach_the_identity_provider_and_nothing_else() {
     })
     .await;
 
-    let (status, headers, _) = app.send(None, Method::GET, "/app/", None, &[], axum::body::Body::empty()).await;
+    let (status, headers, _) = app
+        .send(
+            None,
+            Method::GET,
+            "/app/",
+            None,
+            &[],
+            axum::body::Body::empty(),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     let csp = headers["content-security-policy"].to_str().unwrap();
     // The issuer's origin, without its path, and only for connections.
-    assert!(csp.contains(&format!("connect-src 'self' {};", idp.issuer)), "{csp}");
+    assert!(
+        csp.contains(&format!("connect-src 'self' {};", idp.issuer)),
+        "{csp}"
+    );
     assert_eq!(csp.matches(&idp.issuer).count(), 1, "{csp}");
 }

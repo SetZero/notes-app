@@ -53,7 +53,10 @@ pub fn is_lower_hex(text: &str, len: usize) -> bool {
 pub fn rfc3339(ms: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp_nanos(ms as i128 * 1_000_000)
         .ok()
-        .and_then(|t| t.format(&time::format_description::well_known::Rfc3339).ok())
+        .and_then(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
         .unwrap_or_default()
 }
 
@@ -62,7 +65,9 @@ pub fn canonical_uuid(text: &str) -> Option<String> {
     if text.len() != 36 {
         return None;
     }
-    uuid::Uuid::parse_str(text).ok().map(|u| u.hyphenated().to_string())
+    uuid::Uuid::parse_str(text)
+        .ok()
+        .map(|u| u.hyphenated().to_string())
 }
 
 pub fn new_uuid() -> String {

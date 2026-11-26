@@ -75,7 +75,10 @@ impl IpNet {
 
 impl From<IpAddr> for IpNet {
     fn from(addr: IpAddr) -> Self {
-        Self { addr, prefix: if addr.is_ipv4() { 32 } else { 128 } }
+        Self {
+            addr,
+            prefix: if addr.is_ipv4() { 32 } else { 128 },
+        }
     }
 }
 
@@ -86,10 +89,16 @@ impl TryFrom<String> for IpNet {
             Some((addr, prefix)) => (addr, Some(prefix)),
             None => (text.as_str(), None),
         };
-        let addr: IpAddr = addr.parse().map_err(|_| format!("\"{text}\" is not an IP address or CIDR range"))?;
+        let addr: IpAddr = addr
+            .parse()
+            .map_err(|_| format!("\"{text}\" is not an IP address or CIDR range"))?;
         let max = if addr.is_ipv4() { 32 } else { 128 };
         let prefix = match prefix {
-            Some(p) => p.parse::<u8>().ok().filter(|p| *p <= max).ok_or_else(|| format!("\"{text}\" has an invalid prefix length"))?,
+            Some(p) => p
+                .parse::<u8>()
+                .ok()
+                .filter(|p| *p <= max)
+                .ok_or_else(|| format!("\"{text}\" has an invalid prefix length"))?,
             None => max,
         };
         Ok(Self { addr, prefix })
@@ -248,7 +257,9 @@ impl Config {
             }
         }
         if mode == EnrollmentMode::Oidc && self.oidc.is_empty() {
-            return Err("enrollment.mode is \"oidc\" but no [[oidc]] provider is configured".into());
+            return Err(
+                "enrollment.mode is \"oidc\" but no [[oidc]] provider is configured".into(),
+            );
         }
         let mut seen = std::collections::HashSet::new();
         for p in &self.oidc {
@@ -258,7 +269,9 @@ impl Config {
             let https = p.issuer.starts_with("https://");
             let http = p.issuer.starts_with("http://");
             if !(https || (http && p.allow_insecure_http)) {
-                return Err(format!("oidc provider \"{}\": issuer must be an https:// URL", p.id).into());
+                return Err(
+                    format!("oidc provider \"{}\": issuer must be an https:// URL", p.id).into(),
+                );
             }
             if p.client_id.is_empty() {
                 return Err(format!("oidc provider \"{}\": client_id is empty", p.id).into());
@@ -267,15 +280,24 @@ impl Config {
                 return Err(format!("oidc provider \"{}\": no algorithms", p.id).into());
             }
             for alg in &p.algorithms {
-                crate::oidc::parse_algorithm(alg)
-                    .ok_or_else(|| format!("oidc provider \"{}\": algorithm \"{alg}\" is not allowed", p.id))?;
+                crate::oidc::parse_algorithm(alg).ok_or_else(|| {
+                    format!(
+                        "oidc provider \"{}\": algorithm \"{alg}\" is not allowed",
+                        p.id
+                    )
+                })?;
             }
         }
-        if self.tls.is_none() && !self.server.allow_plain_http && !self.server.listen.ip().is_loopback() {
-            return Err("no [tls] section: refusing to serve plain HTTP on a non-loopback address. \
+        if self.tls.is_none()
+            && !self.server.allow_plain_http
+            && !self.server.listen.ip().is_loopback()
+        {
+            return Err(
+                "no [tls] section: refusing to serve plain HTTP on a non-loopback address. \
                         Configure TLS, or set server.allow_plain_http = true if a reverse proxy \
                         terminates TLS in front of this server"
-                .into());
+                    .into(),
+            );
         }
         if self.limits.max_batch_blocks == 0 || self.limits.max_block_ciphertext_bytes < 16 {
             return Err("limits are too small to be usable".into());

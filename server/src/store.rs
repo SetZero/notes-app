@@ -218,7 +218,8 @@ impl Store {
     pub async fn connect(database_url: &str) -> Result<Self, BoxError> {
         sqlx::any::install_default_drivers();
         let sqlite = database_url.starts_with("sqlite:");
-        let postgres = database_url.starts_with("postgres:") || database_url.starts_with("postgresql:");
+        let postgres =
+            database_url.starts_with("postgres:") || database_url.starts_with("postgresql:");
         if !sqlite && !postgres {
             return Err("database_url must start with sqlite: or postgres:".into());
         }
@@ -227,7 +228,9 @@ impl Store {
             .connect(database_url)
             .await?;
         if sqlite {
-            sqlx::query("PRAGMA journal_mode = WAL").execute(&pool).await?;
+            sqlx::query("PRAGMA journal_mode = WAL")
+                .execute(&pool)
+                .await?;
         }
         let store = Self { pool };
         store.migrate(sqlite).await?;
@@ -235,7 +238,11 @@ impl Store {
     }
 
     async fn migrate(&self, sqlite: bool) -> Result<(), BoxError> {
-        let (int, blob) = if sqlite { ("INTEGER", "BLOB") } else { ("BIGINT", "BYTEA") };
+        let (int, blob) = if sqlite {
+            ("INTEGER", "BLOB")
+        } else {
+            ("BIGINT", "BYTEA")
+        };
         let meta = format!("CREATE TABLE IF NOT EXISTS schema_meta (version {int} NOT NULL)");
         sqlx::query(&meta).execute(&self.pool).await?;
         let current: Option<i64> = sqlx::query_scalar("SELECT version FROM schema_meta")
@@ -243,7 +250,9 @@ impl Store {
             .await?;
         match current {
             Some(v) if v == SCHEMA_VERSION => Ok(()),
-            Some(v) => Err(format!("database schema version {v} is not supported by this server").into()),
+            Some(v) => {
+                Err(format!("database schema version {v} is not supported by this server").into())
+            }
             None => {
                 let mut tx = self.pool.begin().await?;
                 sqlx::query("INSERT INTO schema_meta (version) VALUES ($1)")
@@ -318,13 +327,17 @@ impl Store {
         else {
             return Ok(None);
         };
-        let identity = sqlx::query("SELECT provider, subject FROM account_identities WHERE account_id = $1")
-            .bind(account_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|row| Ok::<_, sqlx::Error>((row.try_get(0)?, row.try_get(1)?)))
-            .transpose()?;
-        Ok(Some(AccountAuth { recovery_verifier_hash: hash, identity }))
+        let identity =
+            sqlx::query("SELECT provider, subject FROM account_identities WHERE account_id = $1")
+                .bind(account_id)
+                .fetch_optional(&self.pool)
+                .await?
+                .map(|row| Ok::<_, sqlx::Error>((row.try_get(0)?, row.try_get(1)?)))
+                .transpose()?;
+        Ok(Some(AccountAuth {
+            recovery_verifier_hash: hash,
+            identity,
+        }))
     }
 
     // ----------------------------------------------------------------- devices
@@ -349,19 +362,34 @@ impl Store {
         Ok(())
     }
 
-    pub async fn insert_device(&self, account_id: &str, device: NewDevice<'_>, now: i64) -> Result<(), sqlx::Error> {
+    pub async fn insert_device(
+        &self,
+        account_id: &str,
+        device: NewDevice<'_>,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         Self::insert_device_tx(&mut tx, account_id, &device, now).await?;
         tx.commit().await
     }
 
-    pub async fn find_device_by_token_hash(&self, token_hash: &[u8]) -> Result<Option<DeviceCtx>, sqlx::Error> {
-        let row = sqlx::query("SELECT id, account_id FROM devices WHERE token_hash = $1 AND revoked_at = 0")
-            .bind(token_hash)
-            .fetch_optional(&self.pool)
-            .await?;
-        row.map(|r| Ok(DeviceCtx { device_id: r.try_get(0)?, account_id: r.try_get(1)? }))
-            .transpose()
+    pub async fn find_device_by_token_hash(
+        &self,
+        token_hash: &[u8],
+    ) -> Result<Option<DeviceCtx>, sqlx::Error> {
+        let row = sqlx::query(
+            "SELECT id, account_id FROM devices WHERE token_hash = $1 AND revoked_at = 0",
+        )
+        .bind(token_hash)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            Ok(DeviceCtx {
+                device_id: r.try_get(0)?,
+                account_id: r.try_get(1)?,
+            })
+        })
+        .transpose()
     }
 
     pub async fn list_devices(&self, account_id: &str) -> Result<Vec<DeviceRow>, sqlx::Error> {
@@ -385,7 +413,12 @@ impl Store {
     }
 
     /// Returns false if the device does not belong to the account.
-    pub async fn revoke_device(&self, account_id: &str, device_id: &str, now: i64) -> Result<bool, sqlx::Error> {
+    pub async fn revoke_device(
+        &self,
+        account_id: &str,
+        device_id: &str,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
         let changed = sqlx::query(
             "UPDATE devices SET revoked_at = $1 WHERE id = $2 AND account_id = $3 AND revoked_at = 0",
         )
@@ -398,15 +431,21 @@ impl Store {
         if changed > 0 {
             return Ok(true);
         }
-        let exists: Option<i64> = sqlx::query_scalar("SELECT revoked_at FROM devices WHERE id = $1 AND account_id = $2")
-            .bind(device_id)
-            .bind(account_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let exists: Option<i64> =
+            sqlx::query_scalar("SELECT revoked_at FROM devices WHERE id = $1 AND account_id = $2")
+                .bind(device_id)
+                .bind(account_id)
+                .fetch_optional(&self.pool)
+                .await?;
         Ok(exists.is_some())
     }
 
-    async fn touch_device(&self, device_id: &str, cursor: i64, now: i64) -> Result<(), sqlx::Error> {
+    async fn touch_device(
+        &self,
+        device_id: &str,
+        cursor: i64,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "UPDATE devices SET last_seen_at = $1, \
              last_cursor = CASE WHEN last_cursor < $2 THEN $2 ELSE last_cursor END WHERE id = $3",
@@ -431,18 +470,21 @@ impl Store {
     ) -> Result<(Vec<Upsert>, i64), sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         // Write first: serialises pushes per account, so seq is assigned in commit order.
-        let mut next: i64 =
-            sqlx::query_scalar("UPDATE accounts SET next_seq = next_seq WHERE id = $1 RETURNING next_seq")
-                .bind(&ctx.account_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let mut next: i64 = sqlx::query_scalar(
+            "UPDATE accounts SET next_seq = next_seq WHERE id = $1 RETURNING next_seq",
+        )
+        .bind(&ctx.account_id)
+        .fetch_one(&mut *tx)
+        .await?;
         let mut outcomes = Vec::with_capacity(blocks.len());
         for block in blocks {
-            let stored = sqlx::query("SELECT version, seq FROM blocks WHERE account_id = $1 AND block_id = $2")
-                .bind(&ctx.account_id)
-                .bind(&block.block_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+            let stored = sqlx::query(
+                "SELECT version, seq FROM blocks WHERE account_id = $1 AND block_id = $2",
+            )
+            .bind(&ctx.account_id)
+            .bind(&block.block_id)
+            .fetch_optional(&mut *tx)
+            .await?;
             if let Some(row) = stored {
                 let version: String = row.try_get(0)?;
                 let seq: i64 = row.try_get(1)?;
@@ -533,12 +575,20 @@ impl Store {
         }
         let next_cursor = blocks.last().map(|b| b.seq).unwrap_or(since);
         self.touch_device(&ctx.device_id, since, now).await?;
-        Ok(Some(ChangeSlice { blocks, next_cursor, has_more }))
+        Ok(Some(ChangeSlice {
+            blocks,
+            next_cursor,
+            has_more,
+        }))
     }
 
     // ------------------------------------------------------------------- blobs
 
-    pub async fn blob_size(&self, account_id: &str, hash: &str) -> Result<Option<i64>, sqlx::Error> {
+    pub async fn blob_size(
+        &self,
+        account_id: &str,
+        hash: &str,
+    ) -> Result<Option<i64>, sqlx::Error> {
         sqlx::query_scalar("SELECT size FROM blobs WHERE account_id = $1 AND hash = $2")
             .bind(account_id)
             .bind(hash)
@@ -547,13 +597,21 @@ impl Store {
     }
 
     pub async fn blob_usage(&self, account_id: &str) -> Result<i64, sqlx::Error> {
-        sqlx::query_scalar("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM blobs WHERE account_id = $1")
-            .bind(account_id)
-            .fetch_one(&self.pool)
-            .await
+        sqlx::query_scalar(
+            "SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM blobs WHERE account_id = $1",
+        )
+        .bind(account_id)
+        .fetch_one(&self.pool)
+        .await
     }
 
-    pub async fn insert_blob(&self, account_id: &str, hash: &str, size: i64, now: i64) -> Result<(), sqlx::Error> {
+    pub async fn insert_blob(
+        &self,
+        account_id: &str,
+        hash: &str,
+        size: i64,
+        now: i64,
+    ) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO blobs (account_id, hash, size, created_at) VALUES ($1, $2, $3, $4) \
              ON CONFLICT (account_id, hash) DO NOTHING",
@@ -618,10 +676,11 @@ impl Store {
                 pake_msg: row.try_get(2)?,
             }));
         }
-        let expires: Option<i64> = sqlx::query_scalar("SELECT expires_at FROM pairings WHERE channel = $1")
-            .bind(channel)
-            .fetch_optional(&self.pool)
-            .await?;
+        let expires: Option<i64> =
+            sqlx::query_scalar("SELECT expires_at FROM pairings WHERE channel = $1")
+                .bind(channel)
+                .fetch_optional(&self.pool)
+                .await?;
         Ok(Err(match expires {
             None => PairingError::NotFound,
             Some(t) if t <= now => PairingError::Expired,
@@ -651,11 +710,12 @@ impl Store {
         .await?
         .rows_affected();
         if changed == 0 {
-            let row = sqlx::query("SELECT expires_at FROM pairings WHERE id = $1 AND account_id = $2")
-                .bind(pairing_id)
-                .bind(account_id)
-                .fetch_optional(&mut *tx)
-                .await?;
+            let row =
+                sqlx::query("SELECT expires_at FROM pairings WHERE id = $1 AND account_id = $2")
+                    .bind(pairing_id)
+                    .bind(account_id)
+                    .fetch_optional(&mut *tx)
+                    .await?;
             tx.rollback().await?;
             return Ok(Err(match row {
                 None => PairingError::NotFound,
@@ -678,10 +738,12 @@ impl Store {
     }
 
     pub async fn get_pairing(&self, pairing_id: &str) -> Result<Option<PairingRow>, sqlx::Error> {
-        let row = sqlx::query("SELECT poll_token_hash, device_name, state, expires_at FROM pairings WHERE id = $1")
-            .bind(pairing_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT poll_token_hash, device_name, state, expires_at FROM pairings WHERE id = $1",
+        )
+        .bind(pairing_id)
+        .fetch_optional(&self.pool)
+        .await?;
         row.map(|r| {
             Ok(PairingRow {
                 poll_token_hash: r.try_get(0)?,
@@ -733,25 +795,39 @@ impl Store {
 
     // ------------------------------------------------------------- OIDC nonces
 
-    pub async fn insert_oidc_nonce(&self, nonce_hash: &[u8], provider: &str, expires_at: i64) -> Result<(), sqlx::Error> {
-        sqlx::query("INSERT INTO oidc_nonces (nonce_hash, provider, expires_at) VALUES ($1, $2, $3)")
-            .bind(nonce_hash)
-            .bind(provider)
-            .bind(expires_at)
-            .execute(&self.pool)
-            .await?;
+    pub async fn insert_oidc_nonce(
+        &self,
+        nonce_hash: &[u8],
+        provider: &str,
+        expires_at: i64,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "INSERT INTO oidc_nonces (nonce_hash, provider, expires_at) VALUES ($1, $2, $3)",
+        )
+        .bind(nonce_hash)
+        .bind(provider)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
     /// Single use: returns true exactly once per valid nonce.
-    pub async fn consume_oidc_nonce(&self, nonce_hash: &[u8], provider: &str, now: i64) -> Result<bool, sqlx::Error> {
-        let deleted = sqlx::query("DELETE FROM oidc_nonces WHERE nonce_hash = $1 AND provider = $2 AND expires_at > $3")
-            .bind(nonce_hash)
-            .bind(provider)
-            .bind(now)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
+    pub async fn consume_oidc_nonce(
+        &self,
+        nonce_hash: &[u8],
+        provider: &str,
+        now: i64,
+    ) -> Result<bool, sqlx::Error> {
+        let deleted = sqlx::query(
+            "DELETE FROM oidc_nonces WHERE nonce_hash = $1 AND provider = $2 AND expires_at > $3",
+        )
+        .bind(nonce_hash)
+        .bind(provider)
+        .bind(now)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
         Ok(deleted == 1)
     }
 
@@ -762,9 +838,11 @@ impl Store {
             .bind(now)
             .execute(&self.pool)
             .await?;
-        sqlx::query("DELETE FROM pairing_approvals WHERE pairing_id NOT IN (SELECT id FROM pairings)")
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "DELETE FROM pairing_approvals WHERE pairing_id NOT IN (SELECT id FROM pairings)",
+        )
+        .execute(&self.pool)
+        .await?;
         sqlx::query("DELETE FROM oidc_nonces WHERE expires_at <= $1")
             .bind(now)
             .execute(&self.pool)
@@ -774,7 +852,11 @@ impl Store {
 
     /// Removes deletion markers that every recently active device has already seen.
     /// A device that was away longer gets `cursor_expired` and resyncs.
-    pub async fn gc_tombstones(&self, tombstone_cutoff: i64, device_cutoff: i64) -> Result<u64, sqlx::Error> {
+    pub async fn gc_tombstones(
+        &self,
+        tombstone_cutoff: i64,
+        device_cutoff: i64,
+    ) -> Result<u64, sqlx::Error> {
         let accounts: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT account_id FROM blocks WHERE deleted = 1 AND received_at < $1",
         )

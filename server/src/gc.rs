@@ -24,7 +24,11 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
             state.limiter.prune();
             state.events.prune();
             if tick % TOMBSTONE_EVERY_TICKS == 1 {
-                match state.store.gc_tombstones(now - TOMBSTONE_AGE_MS, now - DEVICE_IDLE_MS).await {
+                match state
+                    .store
+                    .gc_tombstones(now - TOMBSTONE_AGE_MS, now - DEVICE_IDLE_MS)
+                    .await
+                {
                     Ok(0) => {}
                     Ok(n) => tracing::info!(removed = n, "removed old deletion markers"),
                     Err(e) => tracing::warn!(error = %e, "clean-up of deletion markers failed"),

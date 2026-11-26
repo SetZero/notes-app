@@ -9,7 +9,8 @@
 
 use js_sys::{Array, Reflect, Uint8Array};
 use notes_core::hal::{
-    Entropy, FileStore, HalError, HttpRequest, HttpResponse, HttpTransport, NetworkMonitor, SecureStore, TimeSource,
+    Entropy, FileStore, HalError, HttpRequest, HttpResponse, HttpTransport, NetworkMonitor,
+    SecureStore, TimeSource,
 };
 use notes_core::{Core, CoreError, Login};
 use std::collections::BTreeMap;
@@ -23,7 +24,13 @@ extern "C" {
     pub type JsHal;
 
     #[wasm_bindgen(method, catch)]
-    async fn http(this: &JsHal, method: &str, url: &str, headers: Array, body: Option<Uint8Array>) -> Result<JsValue, JsValue>;
+    async fn http(
+        this: &JsHal,
+        method: &str,
+        url: &str,
+        headers: Array,
+        body: Option<Uint8Array>,
+    ) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch, js_name = fileRead)]
     async fn file_read(this: &JsHal, name: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(method, catch, js_name = fileWrite)]
@@ -56,7 +63,10 @@ fn hal_error(value: JsValue) -> HalError {
 }
 
 fn bytes_or_none(value: JsValue) -> Option<Vec<u8>> {
-    value.dyn_into::<Uint8Array>().ok().map(|array| array.to_vec())
+    value
+        .dyn_into::<Uint8Array>()
+        .ok()
+        .map(|array| array.to_vec())
 }
 
 pub struct WebPlatform {
@@ -67,12 +77,21 @@ impl HttpTransport for WebPlatform {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HalError> {
         let headers = Array::new();
         for (name, value) in &request.headers {
-            headers.push(&Array::of2(&JsValue::from_str(name), &JsValue::from_str(value)));
+            headers.push(&Array::of2(
+                &JsValue::from_str(name),
+                &JsValue::from_str(value),
+            ));
         }
         let body = request.body.as_deref().map(Uint8Array::from);
-        let response = self.hal.http(request.method, &request.url, headers, body).await.map_err(hal_error)?;
+        let response = self
+            .hal
+            .http(request.method, &request.url, headers, body)
+            .await
+            .map_err(hal_error)?;
         let get = |key: &str| Reflect::get(&response, &JsValue::from_str(key)).map_err(hal_error);
-        let status = get("status")?.as_f64().ok_or_else(|| HalError("response without status".into()))? as u16;
+        let status = get("status")?
+            .as_f64()
+            .ok_or_else(|| HalError("response without status".into()))? as u16;
         let mut headers = Vec::new();
         for pair in Array::from(&get("headers")?).iter() {
             let pair = Array::from(&pair);
@@ -81,35 +100,66 @@ impl HttpTransport for WebPlatform {
             }
         }
         let body = bytes_or_none(get("body")?).unwrap_or_default();
-        Ok(HttpResponse { status, headers, body })
+        Ok(HttpResponse {
+            status,
+            headers,
+            body,
+        })
     }
 }
 
 impl FileStore for WebPlatform {
     async fn file_read(&self, name: &str) -> Result<Option<Vec<u8>>, HalError> {
-        self.hal.file_read(name).await.map(bytes_or_none).map_err(hal_error)
+        self.hal
+            .file_read(name)
+            .await
+            .map(bytes_or_none)
+            .map_err(hal_error)
     }
     async fn file_write(&self, name: &str, data: &[u8]) -> Result<(), HalError> {
-        self.hal.file_write(name, Uint8Array::from(data)).await.map(|_| ()).map_err(hal_error)
+        self.hal
+            .file_write(name, Uint8Array::from(data))
+            .await
+            .map(|_| ())
+            .map_err(hal_error)
     }
     async fn file_remove(&self, name: &str) -> Result<(), HalError> {
-        self.hal.file_remove(name).await.map(|_| ()).map_err(hal_error)
+        self.hal
+            .file_remove(name)
+            .await
+            .map(|_| ())
+            .map_err(hal_error)
     }
     async fn file_list(&self, prefix: &str) -> Result<Vec<String>, HalError> {
         let names = self.hal.file_list(prefix).await.map_err(hal_error)?;
-        Ok(Array::from(&names).iter().filter_map(|name| name.as_string()).collect())
+        Ok(Array::from(&names)
+            .iter()
+            .filter_map(|name| name.as_string())
+            .collect())
     }
 }
 
 impl SecureStore for WebPlatform {
     async fn secret_get(&self, name: &str) -> Result<Option<Vec<u8>>, HalError> {
-        self.hal.secret_get(name).await.map(bytes_or_none).map_err(hal_error)
+        self.hal
+            .secret_get(name)
+            .await
+            .map(bytes_or_none)
+            .map_err(hal_error)
     }
     async fn secret_put(&self, name: &str, data: &[u8]) -> Result<(), HalError> {
-        self.hal.secret_put(name, Uint8Array::from(data)).await.map(|_| ()).map_err(hal_error)
+        self.hal
+            .secret_put(name, Uint8Array::from(data))
+            .await
+            .map(|_| ())
+            .map_err(hal_error)
     }
     async fn secret_remove(&self, name: &str) -> Result<(), HalError> {
-        self.hal.secret_remove(name).await.map(|_| ()).map_err(hal_error)
+        self.hal
+            .secret_remove(name)
+            .await
+            .map(|_| ())
+            .map_err(hal_error)
     }
 }
 
@@ -135,9 +185,24 @@ impl Entropy for WebPlatform {
 /// asked for a pause, `retryAfter` in seconds.
 fn js_error(error: CoreError) -> JsValue {
     let js = js_sys::Error::new(&error.message);
-    let _ = Reflect::set(&js, &JsValue::from_str("code"), &JsValue::from_str(&error.code));
+    let _ = Reflect::set(
+        &js,
+        &JsValue::from_str("code"),
+        &JsValue::from_str(&error.code),
+    );
     if let Some(seconds) = error.retry_after {
-        let _ = Reflect::set(&js, &JsValue::from_str("retryAfter"), &JsValue::from_f64(f64::from(seconds)));
+        let _ = Reflect::set(
+            &js,
+            &JsValue::from_str("retryAfter"),
+            &JsValue::from_f64(f64::from(seconds)),
+        );
+    }
+    if let Some(account_id) = &error.account_id {
+        let _ = Reflect::set(
+            &js,
+            &JsValue::from_str("accountId"),
+            &JsValue::from_str(account_id),
+        );
     }
     js.into()
 }
@@ -165,7 +230,9 @@ impl NotesApp {
     /// Loads the account and notes stored in this browser.
     pub async fn open(hal: JsHal) -> Result<NotesApp, JsValue> {
         let core = Core::open(WebPlatform { hal }).await.map_err(js_error)?;
-        Ok(NotesApp { core: Rc::new(core) })
+        Ok(NotesApp {
+            core: Rc::new(core),
+        })
     }
 
     pub fn status(&self) -> JsValue {
@@ -173,15 +240,32 @@ impl NotesApp {
     }
 
     #[wasm_bindgen(js_name = createAccount)]
-    pub fn create_account(&self, server_url: String, invite_code: String, device_name: String) -> js_sys::Promise {
-        promise!(self, |core| core.create_account(&server_url, &invite_code, &device_name).await.map(|kit| json(&kit)))
+    pub fn create_account(
+        &self,
+        server_url: String,
+        invite_code: String,
+        device_name: String,
+    ) -> js_sys::Promise {
+        promise!(self, |core| core
+            .create_account(&server_url, &invite_code, &device_name)
+            .await
+            .map(|kit| json(&kit)))
     }
 
     /// A new account for someone who signed in at the server's identity provider.
     #[wasm_bindgen(js_name = createAccountWithLogin)]
-    pub fn create_account_with_login(&self, server_url: String, provider: String, id_token: String, device_name: String) -> js_sys::Promise {
+    pub fn create_account_with_login(
+        &self,
+        server_url: String,
+        provider: String,
+        id_token: String,
+        device_name: String,
+    ) -> js_sys::Promise {
         let login = Login { provider, id_token };
-        promise!(self, |core| core.create_account_with_login(&server_url, &login, &device_name).await.map(|kit| json(&kit)))
+        promise!(self, |core| core
+            .create_account_with_login(&server_url, &login, &device_name)
+            .await
+            .map(|kit| json(&kit)))
     }
 
     /// `provider` and `id_token` are the sign-in of an account that was created with one.
@@ -194,21 +278,35 @@ impl NotesApp {
         provider: Option<String>,
         id_token: Option<String>,
     ) -> js_sys::Promise {
-        let login = provider.zip(id_token).map(|(provider, id_token)| Login { provider, id_token });
+        let login = provider
+            .zip(id_token)
+            .map(|(provider, id_token)| Login { provider, id_token });
         promise!(self, |core| core
-            .recover_with_login(&server_url, &account_id, &phrase, login.as_ref(), &device_name)
+            .recover_with_login(
+                &server_url,
+                &account_id,
+                &phrase,
+                login.as_ref(),
+                &device_name
+            )
             .await
             .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = recoveryKit)]
     pub fn recovery_kit(&self) -> Result<JsValue, JsValue> {
-        self.core.recovery_kit().map(|kit| json(&kit)).map_err(js_error)
+        self.core
+            .recovery_kit()
+            .map(|kit| json(&kit))
+            .map_err(js_error)
     }
 
     #[wasm_bindgen(js_name = signOut)]
     pub fn sign_out(&self, revoke: bool) -> js_sys::Promise {
-        promise!(self, |core| core.sign_out(revoke).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .sign_out(revoke)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     /// A fresh secret for adding a device; this device shows it in a QR code.
@@ -219,14 +317,25 @@ impl NotesApp {
 
     /// New device: starts a pairing; resolves to the number to type on the other device.
     #[wasm_bindgen(js_name = pairingBegin)]
-    pub fn pairing_begin(&self, server_url: String, secret: String, device_name: String) -> js_sys::Promise {
-        promise!(self, |core| core.pairing_begin(&server_url, &secret, &device_name).await.map(|ticket| json(&ticket)))
+    pub fn pairing_begin(
+        &self,
+        server_url: String,
+        secret: String,
+        device_name: String,
+    ) -> js_sys::Promise {
+        promise!(self, |core| core
+            .pairing_begin(&server_url, &secret, &device_name)
+            .await
+            .map(|ticket| json(&ticket)))
     }
 
     /// New device: `true` once the other device approved and the account is here.
     #[wasm_bindgen(js_name = pairingPoll)]
     pub fn pairing_poll(&self) -> js_sys::Promise {
-        promise!(self, |core| core.pairing_poll().await.map(JsValue::from_bool))
+        promise!(self, |core| core
+            .pairing_poll()
+            .await
+            .map(JsValue::from_bool))
     }
 
     #[wasm_bindgen(js_name = pairingCancel)]
@@ -237,23 +346,35 @@ impl NotesApp {
     /// Existing device: looks up the pairing with this number; resolves to the new device's name.
     #[wasm_bindgen(js_name = pairingClaim)]
     pub fn pairing_claim(&self, channel: String) -> js_sys::Promise {
-        promise!(self, |core| core.pairing_claim(&channel).await.map(|request| json(&request)))
+        promise!(self, |core| core
+            .pairing_claim(&channel)
+            .await
+            .map(|request| json(&request)))
     }
 
     /// Existing device: hands the account key to the device that read `secret`.
     #[wasm_bindgen(js_name = pairingApprove)]
     pub fn pairing_approve(&self, secret: String) -> js_sys::Promise {
-        promise!(self, |core| core.pairing_approve(&secret).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .pairing_approve(&secret)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = listDevices)]
     pub fn list_devices(&self) -> js_sys::Promise {
-        promise!(self, |core| core.list_devices().await.map(|devices| json(&devices)))
+        promise!(self, |core| core
+            .list_devices()
+            .await
+            .map(|devices| json(&devices)))
     }
 
     #[wasm_bindgen(js_name = revokeDevice)]
     pub fn revoke_device(&self, device_id: String) -> js_sys::Promise {
-        promise!(self, |core| core.revoke_device(&device_id).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .revoke_device(&device_id)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = listNotes)]
@@ -267,15 +388,51 @@ impl NotesApp {
         json(&self.core.get_note(note_id))
     }
 
+    /// Ids of the notes whose title or text contains `query`, as JSON.
+    pub fn search(&self, query: &str) -> JsValue {
+        json(&self.core.search(query))
+    }
+
+    /// `tags_json` is a JSON array of strings.
+    #[wasm_bindgen(js_name = setTags)]
+    pub fn set_tags(&self, note_id: String, tags_json: String) -> js_sys::Promise {
+        promise!(self, |core| {
+            match serde_json::from_str::<Vec<String>>(&tags_json) {
+                Ok(tags) => core
+                    .set_tags(&note_id, &tags)
+                    .await
+                    .map(|()| JsValue::UNDEFINED),
+                Err(_) => Err(CoreError::new(
+                    "input",
+                    "tags must be a JSON array of strings",
+                )),
+            }
+        })
+    }
+
+    #[wasm_bindgen(js_name = setPinned)]
+    pub fn set_pinned(&self, note_id: String, pinned: bool) -> js_sys::Promise {
+        promise!(self, |core| core
+            .set_pinned(&note_id, pinned)
+            .await
+            .map(|()| JsValue::UNDEFINED))
+    }
+
     #[wasm_bindgen(js_name = createNote)]
     pub fn create_note(&self, folder: String) -> js_sys::Promise {
-        promise!(self, |core| core.create_note(&folder).await.map(|note| json(&note)))
+        promise!(self, |core| core
+            .create_note(&folder)
+            .await
+            .map(|note| json(&note)))
     }
 
     /// `folder` is a path like "Work/Plans"; empty for no folder.
     #[wasm_bindgen(js_name = setFolder)]
     pub fn set_folder(&self, note_id: String, folder: String) -> js_sys::Promise {
-        promise!(self, |core| core.set_folder(&note_id, &folder).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .set_folder(&note_id, &folder)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     /// Encrypts `data` and adds it to the note as an attachment block.
@@ -304,11 +461,20 @@ impl NotesApp {
 
     #[wasm_bindgen(js_name = setTitle)]
     pub fn set_title(&self, note_id: String, title: String) -> js_sys::Promise {
-        promise!(self, |core| core.set_title(&note_id, &title).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .set_title(&note_id, &title)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = insertBlock)]
-    pub fn insert_block(&self, note_id: String, after: Option<String>, kind: String, text: String) -> js_sys::Promise {
+    pub fn insert_block(
+        &self,
+        note_id: String,
+        after: Option<String>,
+        kind: String,
+        text: String,
+    ) -> js_sys::Promise {
         promise!(self, |core| core
             .insert_block(&note_id, after.as_deref(), &kind, &text)
             .await
@@ -317,11 +483,23 @@ impl NotesApp {
 
     /// `attrs_json` is a JSON object of strings.
     #[wasm_bindgen(js_name = updateBlock)]
-    pub fn update_block(&self, block_id: String, kind: String, text: String, attrs_json: String) -> js_sys::Promise {
+    pub fn update_block(
+        &self,
+        block_id: String,
+        kind: String,
+        text: String,
+        attrs_json: String,
+    ) -> js_sys::Promise {
         promise!(self, |core| {
             match serde_json::from_str::<BTreeMap<String, String>>(&attrs_json) {
-                Ok(attrs) => core.update_block(&block_id, &kind, &text, attrs).await.map(|()| JsValue::UNDEFINED),
-                Err(_) => Err(CoreError { code: "input".into(), message: "attributes must be a JSON object of strings".into(), retry_after: None }),
+                Ok(attrs) => core
+                    .update_block(&block_id, &kind, &text, attrs)
+                    .await
+                    .map(|()| JsValue::UNDEFINED),
+                Err(_) => Err(CoreError::new(
+                    "input",
+                    "attributes must be a JSON object of strings",
+                )),
             }
         })
     }
@@ -329,17 +507,26 @@ impl NotesApp {
     /// Moves a block behind `after`, or to the top of its note without it.
     #[wasm_bindgen(js_name = moveBlock)]
     pub fn move_block(&self, block_id: String, after: Option<String>) -> js_sys::Promise {
-        promise!(self, |core| core.move_block(&block_id, after.as_deref()).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .move_block(&block_id, after.as_deref())
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = deleteBlock)]
     pub fn delete_block(&self, block_id: String) -> js_sys::Promise {
-        promise!(self, |core| core.delete_block(&block_id).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .delete_block(&block_id)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = deleteNote)]
     pub fn delete_note(&self, note_id: String) -> js_sys::Promise {
-        promise!(self, |core| core.delete_note(&note_id).await.map(|()| JsValue::UNDEFINED))
+        promise!(self, |core| core
+            .delete_note(&note_id)
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     pub fn sync(&self) -> js_sys::Promise {
@@ -350,6 +537,9 @@ impl NotesApp {
     /// for the page to open the stream with.
     #[wasm_bindgen(js_name = eventsRequest)]
     pub fn events_request(&self) -> Result<JsValue, JsValue> {
-        self.core.events_request().map(|request| json(&request)).map_err(js_error)
+        self.core
+            .events_request()
+            .map(|request| json(&request))
+            .map_err(js_error)
     }
 }

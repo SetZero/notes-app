@@ -1,0 +1,283 @@
+// The list of notes (client/web/src/views/NoteList.tsx): title and "New",
+// search, filter chips, and a card per note.
+
+import { Theme, Icons } from "theme.slint";
+import { Shell, NoteItem } from "shell.slint";
+import { Icon, InkButton, Field, Chip, Notice, InkScroll } from "controls.slint";
+import { Selection } from "sidebar.slint";
+
+component MiniTag inherits Rectangle {
+    in property <string> text;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding-left: 5.6px;
+        padding-right: 5.6px;
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component IconCount inherits HorizontalLayout {
+    in property <image> icon;
+    in property <int> count;
+    spacing: 2.4px;
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            source: root.icon;
+            size: 14px;
+            color: Theme.muted;
+        }
+    }
+
+    Text {
+        text: root.count;
+        font-size: 12px;
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+component NoteCard inherits Rectangle {
+    in property <NoteItem> note;
+    in property <bool> selected;
+    accessible-role: list-item;
+    accessible-label: root.note.title == "" ? "Untitled" : root.note.title;
+    accessible-action-default => {
+        Shell.select-note(root.note.id);
+    }
+    border-radius: 6px;
+    background: root.selected ? Theme.raised : touch.has-hover ? Theme.raised.transparentize(0.5) : transparent;
+    Selection {
+        shown: root.selected;
+    }
+
+    VerticalLayout {
+        padding-left: 11.2px;
+        padding-right: 11.2px;
+        padding-top: 9.6px;
+        padding-bottom: 9.6px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 6.4px;
+            Text {
+                text: root.note.title == "" ? "Untitled" : root.note.title;
+                font-family: Theme.display-font;
+                font-size: 15.7px;
+                font-weight: 700;
+                color: root.selected ? Theme.accent : Theme.text;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+
+            if root.note.pinned: VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.pin-filled;
+                    size: 16px;
+                    color: Theme.accent;
+                }
+            }
+        }
+
+        if root.note.preview != "": Text {
+            text: root.note.preview;
+            font-size: 13.4px;
+            color: Theme.muted;
+            wrap: word-wrap;
+            overflow: elide;
+            // Two lines at most (-webkit-line-clamp: 2).
+            max-height: 2 * 19.5px;
+        }
+        if root.note.todos > 0: HorizontalLayout {
+            spacing: 7.2px;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    border-width: 1px;
+                    border-color: Theme.ink;
+                    background: Theme.raised;
+                    clip: true;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * root.note.todos-done / max(1, root.note.todos);
+                        background: Theme.accent-2;
+                    }
+                }
+            }
+
+            Text {
+                text: root.note.todos-done + " of " + root.note.todos + " done";
+                font-size: 12px;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 7.2px;
+            Text {
+                text: root.note.time;
+                font-size: 12px;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+
+            for tag in root.note.tags: MiniTag {
+                text: tag;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            if root.note.files > 0: IconCount {
+                icon: Icons.paperclip;
+                count: root.note.files;
+            }
+            if root.note.links > 0: IconCount {
+                icon: Icons.link;
+                count: root.note.links;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.select-note(root.note.id);
+        }
+    }
+}
+
+export component NoteList inherits Rectangle {
+    background: Theme.bg;
+    property <int> focus-request: Shell.search-focus;
+    changed focus-request => {
+        search.focus-input();
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 14.4px;
+            padding-right: 14.4px;
+            padding-top: 14.4px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            Text {
+                text: Shell.list-title;
+                font-family: Theme.display-font;
+                font-size: 20.8px;
+                font-weight: 800;
+                color: Theme.text;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                InkButton {
+                    text: "New";
+                    icon: Icons.plus;
+                    has-icon: true;
+                    primary: true;
+                    pad-x: 12px;
+                    pad-y: 4.8px;
+                    clicked => {
+                        Shell.new-note();
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 14.4px;
+            padding-right: 14.4px;
+            padding-bottom: 8.8px;
+            search := Field {
+                placeholder: "Search titles and text";
+                icon: Icons.search;
+                has-icon: true;
+                ring: false;
+                edited(text) => {
+                    Shell.search(text);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 14.4px;
+            padding-right: 14.4px;
+            padding-bottom: 9.6px;
+            spacing: 5.6px;
+            alignment: start;
+            for chip in [
+                { id: "all", label: "All" },
+                { id: "todos", label: "To-dos" },
+                { id: "files", label: "Files" },
+                { id: "links", label: "Linked" },
+            ]: Chip {
+                text: chip.label;
+                pressed: Shell.list-filter == chip.id;
+                clicked => {
+                    Shell.set-list-filter(chip.id);
+                }
+            }
+        }
+
+        if Shell.workspace-problem != "": HorizontalLayout {
+            padding-left: 14.4px;
+            padding-right: 14.4px;
+            padding-bottom: 8px;
+            Notice {
+                text: Shell.workspace-problem;
+                dismissed => {
+                    Shell.dismiss-workspace-problem();
+                }
+            }
+        }
+        if Shell.sync-problem != "": HorizontalLayout {
+            padding-left: 14.4px;
+            padding-right: 14.4px;
+            padding-bottom: 8px;
+            Notice {
+                text: Shell.sync-problem;
+                closable: false;
+            }
+        }
+
+        scroll := InkScroll {
+            vertical-stretch: 1;
+            content-height: column.preferred-height;
+            column := VerticalLayout {
+                width: scroll.visible-width;
+                padding-left: 8.8px;
+                padding-right: 4px;
+                padding-top: 3px;
+                padding-bottom: 80px;
+                spacing: 4px;
+                alignment: start;
+                for note in Shell.notes: NoteCard {
+                    note: note;
+                    selected: note.id == Shell.selected-id && Shell.view == "note";
+                }
+                if Shell.notes.length == 0: Text {
+                    text: Shell.empty-text;
+                    color: Theme.muted;
+                    font-size: 14.4px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+    }
+}

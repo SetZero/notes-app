@@ -11,7 +11,16 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, []);
 
   return (
-    <dialog ref={ref} onClose={onClose} aria-label={title}>
+    <dialog
+      ref={ref}
+      // The browser fires "close" a moment after close() is called. When React
+      // runs this effect twice (development), the dialog is open again by the
+      // time that late event arrives: then it is not a real close.
+      onClose={(event) => {
+        if (!event.currentTarget.open) onClose();
+      }}
+      aria-label={title}
+    >
       <header>
         <h2>{title}</h2>
         <button className="icon" aria-label="Close" onClick={onClose}>

@@ -34,9 +34,17 @@ export interface NoteSummary {
   folder: string;
   preview: string;
   updated_ms: number;
+  /** Without the leading "#". */
+  tags: string[];
+  pinned: boolean;
+  /** Titles this note links to with [[Title]], as written. */
+  links: string[];
+  todos: number;
+  todos_done: number;
+  attachments: number;
 }
 
-export type BlockKind = "paragraph" | "heading" | "todo" | "code";
+export type BlockKind = "paragraph" | "heading" | "todo" | "code" | "quote" | "callout" | "bullet" | "numbered";
 
 export interface Block {
   block_id: string;
@@ -50,6 +58,8 @@ export interface Note {
   title: string;
   folder: string;
   updated_ms: number;
+  tags: string[];
+  pinned: boolean;
   blocks: Block[];
 }
 
@@ -78,14 +88,17 @@ export class CoreFailure {
     public readonly message: string,
     /** Seconds the server asked us to wait, if it did. */
     public readonly retryAfter: number | null,
+    /** With `account_exists`: the account the sign-in already owns. */
+    public readonly accountId: string | null = null,
   ) {}
 
   public static from(error: unknown): CoreFailure {
-    const raw = error as { code?: unknown; message?: unknown; retryAfter?: unknown } | null | undefined;
+    const raw = error as { code?: unknown; message?: unknown; retryAfter?: unknown; accountId?: unknown } | null | undefined;
     return new CoreFailure(
       typeof raw?.code === "string" ? raw.code : "unknown",
       typeof raw?.message === "string" ? raw.message : String(error),
       typeof raw?.retryAfter === "number" ? raw.retryAfter : null,
+      typeof raw?.accountId === "string" ? raw.accountId : null,
     );
   }
 }
@@ -179,6 +192,19 @@ export class Notes {
 
   public getNote(noteId: string): Note | null {
     return Notes.parse(this.app.getNote(noteId));
+  }
+
+  /** Ids of the notes whose title or text contains `query`, newest first. */
+  public search(query: string): string[] {
+    return Notes.parse(this.app.search(query));
+  }
+
+  public async setTags(noteId: string, tags: string[]): Promise<void> {
+    await this.app.setTags(noteId, JSON.stringify(tags));
+  }
+
+  public async setPinned(noteId: string, pinned: boolean): Promise<void> {
+    await this.app.setPinned(noteId, pinned);
   }
 
   public async createNote(folder: string): Promise<Note> {

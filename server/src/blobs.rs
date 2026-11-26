@@ -42,7 +42,11 @@ impl BlobStore {
         self.root.join(account_id).join(&hash[..2]).join(hash)
     }
 
-    pub async fn open_read(&self, account_id: &str, hash: &str) -> std::io::Result<tokio::fs::File> {
+    pub async fn open_read(
+        &self,
+        account_id: &str,
+        hash: &str,
+    ) -> std::io::Result<tokio::fs::File> {
         tokio::fs::File::open(self.path(account_id, hash)).await
     }
 
@@ -55,7 +59,10 @@ impl BlobStore {
         mut body: BodyDataStream,
         max_bytes: u64,
     ) -> std::io::Result<PutOutcome> {
-        let tmp_path = self.root.join("tmp").join(util::hex(&util::random_bytes::<16>()));
+        let tmp_path = self
+            .root
+            .join("tmp")
+            .join(util::hex(&util::random_bytes::<16>()));
         let mut file = tokio::fs::File::create(&tmp_path).await?;
         let mut hasher = Sha256::new();
         let mut total: u64 = 0;

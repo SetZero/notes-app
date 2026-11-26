@@ -1,0 +1,1134 @@
+// The note pane (client/web/src/views/NotePane.tsx and Editor.tsx): tabs,
+// the bar above the note, the editor column, the side panel and the
+// status bar.
+
+import { Theme, Icons } from "theme.slint";
+import { Shell, BlockItem, TabItem, OutlineItem, LinkCard, LinkTarget } from "shell.slint";
+import { Icon, IconButton, SquareButton, Field, TagChip, Notice, SectionLabel, MenuItem, MenuBox, InkScroll } from "controls.slint";
+import { GraphPane } from "graph.slint";
+
+// ------------------------------------------------------------- tabs
+
+component Tab inherits Rectangle {
+    in property <TabItem> tab;
+    property <bool> current: root.tab.id == Shell.selected-id && Shell.view == "note";
+    accessible-role: AccessibleRole.tab;
+    accessible-label: root.tab.title;
+    accessible-action-default => {
+        Shell.select-note(root.tab.id);
+    }
+    max-width: 208px;
+    horizontal-stretch: 0;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    border-width: 1.5px;
+    border-color: root.current ? Theme.ink : transparent;
+    background: root.current ? Theme.bg : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.select-note(root.tab.id);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 11.2px;
+        Text {
+            text: root.tab.title == "" ? "Untitled" : root.tab.title;
+            font-size: 14px;
+            font-weight: root.current ? 600 : 400;
+            color: root.current ? Theme.text : Theme.muted;
+            overflow: elide;
+            vertical-alignment: center;
+            min-width: 30px;
+        }
+
+        VerticalLayout {
+            padding-top: 6.4px;
+            padding-bottom: 6.4px;
+            padding-right: 2px;
+            alignment: center;
+            IconButton {
+                icon: Icons.x;
+                label: "Close " + root.tab.title;
+                size: 13px;
+                pad: 4px;
+                icon-color: Theme.text;
+                opacity: root.current || touch.has-hover ? 0.8 : 0;
+                clicked => {
+                    Shell.close-tab(root.tab.id);
+                }
+            }
+        }
+    }
+
+    // The open tab runs into the note: cover the line under the tabs.
+    if root.current: Rectangle {
+        x: 1.5px;
+        y: parent.height - 1.5px;
+        width: parent.width - 3px;
+        height: 1.5px;
+        background: Theme.bg;
+    }
+}
+
+component TabsBar inherits Rectangle {
+    background: Theme.panel;
+    clip: true;
+    Rectangle {
+        y: parent.height - 1.5px;
+        height: 1.5px;
+        background: Theme.ink;
+    }
+
+    HorizontalLayout {
+        padding-left: 11.2px;
+        padding-right: 11.2px;
+        padding-top: 7.2px;
+        spacing: 3.2px;
+        alignment: start;
+        for tab in Shell.tabs: Tab {
+            tab: tab;
+        }
+    }
+}
+
+// ---------------------------------------------------------- note bar
+
+export component AddTag inherits HorizontalLayout {
+    property <bool> adding;
+    horizontal-stretch: 0;
+    if !root.adding: Rectangle {
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Theme.muted;
+        accessible-role: button;
+        accessible-label: "Add a tag";
+        accessible-action-default => {
+            root.adding = true;
+        }
+        HorizontalLayout {
+            padding-left: 8.8px;
+            padding-right: 8.8px;
+            padding-top: 0.8px;
+            padding-bottom: 0.8px;
+            spacing: 3.2px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.plus;
+                    size: 12px;
+                    color: Theme.muted;
+                }
+            }
+
+            Text {
+                text: "tag";
+                font-size: 12.5px;
+                color: Theme.muted;
+                vertical-alignment: center;
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.adding = true;
+            }
+        }
+    }
+    if root.adding: Field {
+        width: 112px;
+        font-size: 12.5px;
+        pad-x: 6.4px;
+        pad-y: 0.8px;
+        placeholder: "tag";
+        init => {
+            self.focus-input();
+        }
+        accepted(text) => {
+            Shell.add-tag(text);
+            root.adding = false;
+        }
+        left(text) => {
+            Shell.add-tag(text);
+            root.adding = false;
+        }
+    }
+}
+
+component NoteBar inherits Rectangle {
+    // Text the user typed stays; another note (or a remote change) replaces it.
+    property <int> rev: Shell.note-rev;
+    changed rev => {
+        folder.text = Shell.note-folder;
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 9px;
+        spacing: 7.2px;
+        HorizontalLayout {
+            spacing: 4.8px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.files;
+                    size: 16px;
+                    color: Theme.muted;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                folder := Field {
+                    width: 160px;
+                    text: Shell.note-folder;
+                    placeholder: "No folder";
+                    font-size: 13.6px;
+                    pad-x: 7.2px;
+                    pad-y: 3.2px;
+                    accepted(text) => {
+                        Shell.folder-committed(text);
+                    }
+                    left(text) => {
+                        Shell.folder-committed(text);
+                    }
+                }
+            }
+        }
+
+        for tag in Shell.note-tags: VerticalLayout {
+            alignment: center;
+            TagChip {
+                text: "#" + tag;
+                on: true;
+                removable: true;
+                removed => {
+                    Shell.remove-tag(tag);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            AddTag { }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        SquareButton {
+            icon: Shell.note-pinned ? Icons.pin-filled : Icons.pin;
+            label: Shell.note-pinned ? "Unpin note" : "Pin note";
+            on: Shell.note-pinned;
+            clicked => {
+                Shell.toggle-pin();
+            }
+        }
+
+        SquareButton {
+            icon: Icons.paperclip;
+            label: "Attach files";
+            enabled: Shell.can-attach;
+            clicked => {
+                Shell.attach();
+            }
+        }
+
+        more := SquareButton {
+            icon: Icons.dots;
+            label: "More";
+            clicked => {
+                more-menu.show();
+            }
+        }
+    }
+
+    more-menu := PopupWindow {
+        x: root.width - 16px - 180px;
+        y: root.height - 4px;
+        width: 180px;
+        MenuBox {
+            VerticalLayout {
+                padding: 4.8px;
+                MenuItem {
+                    text: "Delete note";
+                    icon: Icons.trash;
+                    danger: true;
+                    clicked => {
+                        more-menu.close();
+                        Shell.open-dialog("delete-note");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ blocks
+
+export component CheckBox inherits Rectangle {
+    in property <bool> checked;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: "Done";
+    accessible-action-default => {
+        root.toggled();
+    }
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+    border-width: root.checked ? 0px : 1.5px;
+    border-color: Theme.muted;
+    background: root.checked ? Theme.accent : Theme.raised;
+    if root.checked: Icon {
+        source: Icons.check;
+        size: 13px;
+        color: Theme.accent-text;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled();
+        }
+    }
+}
+
+component BlockMenuEntry inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    in property <bool> danger;
+    in property <image> icon;
+    in property <bool> has-icon;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    height: 30px;
+    border-radius: 5px;
+    background: touch.has-hover ? Theme.panel : transparent;
+    HorizontalLayout {
+        padding-left: 8.8px;
+        padding-right: 8.8px;
+        spacing: 8px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                size: 16px;
+                color: root.danger ? Theme.danger : Theme.text;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: 14.4px;
+            color: root.danger ? Theme.danger : root.current ? Theme.accent-ink : Theme.text;
+            font-weight: root.current ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        if root.current: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.check;
+                size: 14px;
+                color: Theme.accent-ink;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component BlockRow inherits Rectangle {
+    in property <BlockItem> block;
+    property <string> kind: root.block.kind;
+    property <bool> boxed: root.kind == "quote" || root.kind == "callout" || root.kind == "code";
+    property <bool> menu-here: Shell.menu-kind != "" && Shell.menu-block == root.block.id;
+    // The caret came or went (a tap, or a key that moved it here).
+    property <bool> has-caret: input.has-focus;
+    changed has-caret => {
+        if (root.has-caret) {
+            Shell.block-focused(root.block.id);
+        } else if (root.menu-here) {
+            Shell.menu-close();
+        }
+    }
+    property <bool> crossed: root.kind == "todo" && root.block.done && !input.has-focus;
+
+    // The input keeps what the user typed. It takes the model's text only
+    // when that really is different (another block, or a change made here
+    // such as a shortcut or a completed link, or one from another device).
+    property <string> sync-key: root.block.id + "\n" + root.block.text;
+    changed sync-key => {
+        root.take-text();
+    }
+    function take-text() {
+        if (input.text != root.block.text) {
+            input.text = root.block.text;
+        }
+    }
+
+    // A request to put the caret here (after Enter, Backspace, a new block).
+    property <int> focus-seq: Shell.focus-seq;
+    changed focus-seq => {
+        root.take-focus();
+    }
+    init => {
+        root.take-focus();
+    }
+    function take-focus() {
+        if (Shell.focus-target == root.block.id) {
+            root.take-text();
+            input.focus();
+            input.set-selection-offsets(Shell.focus-offset, Shell.focus-offset);
+            Shell.block-focused(root.block.id);
+        }
+    }
+
+    pure function placeholder(kind: string) -> string {
+        if (kind == "heading") {
+            return "Heading";
+        }
+        if (kind == "todo") {
+            return "To-do";
+        }
+        if (kind == "bullet" || kind == "numbered") {
+            return "List item";
+        }
+        if (kind == "quote") {
+            return "Quote";
+        }
+        if (kind == "callout") {
+            return "Callout";
+        }
+        if (kind == "code") {
+            return "Code";
+        }
+        return "Type / for blocks, [[ to link a note";
+    }
+
+    hover := TouchArea {
+        // Only for hover; clicks go to the text.
+    }
+
+    VerticalLayout {
+        padding-top: root.kind == "heading" ? 9.6px : root.boxed ? 4.8px : root.kind == "attachment" ? 6.4px : 0px;
+        padding-bottom: root.boxed ? 4.8px : root.kind == "attachment" ? 6.4px : 0px;
+        Rectangle {
+            border-radius: 6px;
+            border-width: root.boxed ? 1.5px : 0px;
+            border-color: root.kind == "quote" ? Theme.ink : root.kind == "callout" ? Theme.accent-2 : Theme.line;
+            background: root.kind == "quote" ? Theme.raised : root.kind == "callout" ? Theme.tint : root.kind == "code" ? Theme.panel : transparent;
+            drop-shadow-color: root.kind == "quote" ? Theme.ink : transparent;
+            drop-shadow-blur: 0px;
+            drop-shadow-offset-x: 3px;
+            drop-shadow-offset-y: 3px;
+            VerticalLayout {
+                // A picture, as large as its file up to the note's width.
+                if root.kind == "attachment" && root.block.has-image: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        property <length> natural: root.block.image.width * 1px;
+                        width: min(self.natural, root.width);
+                        height: self.width * root.block.image.height / max(1, root.block.image.width);
+                        border-radius: 10px;
+                        clip: true;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.block.image;
+                            image-fit: fill;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: root.kind == "quote" ? 12.8px : root.kind == "callout" ? 9.6px : root.kind == "code" ? 12px : 0px;
+                    padding-right: self.padding-left;
+                    padding-top: root.kind == "quote" ? 8.8px : root.kind == "callout" ? 7.2px : root.kind == "code" ? 9.6px : root.kind == "attachment" ? 4px : 2.4px;
+                    padding-bottom: self.padding-top;
+                    spacing: 8px;
+                    if root.kind == "todo": VerticalLayout {
+                        padding-top: 5.6px;
+                        alignment: start;
+                        CheckBox {
+                            checked: root.block.done;
+                            toggled => {
+                                Shell.toggle-done(root.block.id);
+                            }
+                        }
+                    }
+                    if root.block.marker != "": Text {
+                        text: root.block.marker;
+                        width: root.kind == "numbered" ? 25.6px : 19.2px;
+                        color: Theme.accent;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        vertical-alignment: top;
+                    }
+                    if root.kind == "callout": VerticalLayout {
+                        padding-top: 3px;
+                        alignment: start;
+                        Icon {
+                            source: Icons.info;
+                            color: Theme.accent-2;
+                        }
+                    }
+                    if root.kind == "attachment" && !root.block.has-image: VerticalLayout {
+                        padding-top: 2px;
+                        alignment: start;
+                        Icon {
+                            source: Icons.paperclip;
+                            size: 16px;
+                            color: Theme.accent;
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        min-height: input.preferred-height;
+                        Text {
+                            width: parent.width;
+                            text: root.placeholder(root.kind);
+                            visible: input.text == "" && root.kind != "attachment";
+                            font-family: input.font-family;
+                            font-size: input.font-size;
+                            font-weight: input.font-weight;
+                            color: Theme.muted.transparentize(0.25);
+                            vertical-alignment: top;
+                        }
+
+                        // Done to-dos are crossed out while the caret is elsewhere.
+                        if root.crossed: StyledText {
+                            width: parent.width;
+                            text: @markdown("~~\{input.text}~~");
+                            default-color: Theme.muted;
+                            default-font-size: input.font-size;
+                            vertical-alignment: top;
+                        }
+                        FocusScope {
+                            width: parent.width;
+                            height: parent.height;
+                            capture-key-pressed(event) => {
+                                // An open menu takes the arrow keys, Enter, Tab and Escape.
+                                if (root.menu-here) {
+                                    if (event.text == Key.DownArrow) {
+                                        Shell.menu-move(1);
+                                        return accept;
+                                    }
+                                    if (event.text == Key.UpArrow) {
+                                        Shell.menu-move(-1);
+                                        return accept;
+                                    }
+                                    if (event.text == Key.Return || event.text == Key.Tab) {
+                                        Shell.menu-pick(-1);
+                                        return accept;
+                                    }
+                                    if (event.text == Key.Escape) {
+                                        Shell.menu-close();
+                                        return accept;
+                                    }
+                                }
+                                // In code, Enter is a line break; Ctrl+Enter leaves the block.
+                                if (event.text == Key.Return && !event.modifiers.shift && root.kind != "attachment" && (root.kind != "code" || event.modifiers.control)) {
+                                    Shell.split-block(root.block.id, root.kind == "code" ? 2147483647 : input.cursor-position-byte-offset);
+                                    return accept;
+                                }
+                                if (event.text == Key.Backspace && input.cursor-position-byte-offset == 0 && input.anchor-position-byte-offset == 0) {
+                                    Shell.merge-block(root.block.id);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            input := TextInput {
+                                width: parent.width;
+                                text: root.block.kind == "attachment" ? "" : root.block.text;
+                                single-line: false;
+                                wrap: word-wrap;
+                                read-only: root.kind == "attachment";
+                                visible: root.kind != "attachment";
+                                color: root.crossed ? transparent : root.kind == "heading" ? Theme.accent : root.kind == "todo" && root.block.done ? Theme.muted : Theme.text;
+                                font-family: root.kind == "code" ? Theme.mono-font : root.kind == "heading" || root.kind == "quote" ? Theme.display-font : "";
+                                font-size: root.kind == "heading" ? 20.8px : root.kind == "quote" ? 16.8px : root.kind == "code" ? 14.4px : 16px;
+                                font-weight: root.kind == "heading" ? 700 : 400;
+                                selection-background-color: Theme.selection;
+                                selection-foreground-color: Theme.text;
+                                edited => {
+                                    // Where a menu for this block goes.
+                                    Shell.menu-x = root.absolute-position.x;
+                                    Shell.menu-y = root.absolute-position.y + root.height;
+                                    Shell.block-focused(root.block.id);
+                                    Shell.block-edited(root.block.id, self.text, self.cursor-position-byte-offset);
+                                }
+
+                            }
+                        }
+
+                        // An attachment: its name and size (figcaption).
+                        if root.kind == "attachment": HorizontalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: root.block.text;
+                                font-size: 13.6px;
+                                color: Theme.accent;
+                                wrap: word-wrap;
+                            }
+
+                            if root.block.file-detail != "": Text {
+                                text: "· " + root.block.file-detail;
+                                font-size: 13.6px;
+                                color: Theme.muted;
+                            }
+                            if root.block.file-problem != "": Text {
+                                text: "· " + root.block.file-problem;
+                                font-size: 13.6px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The grip in front of the block: the block's menu (turn into, delete).
+    grip := Rectangle {
+        x: -24px;
+        y: root.kind == "heading" ? 14px : root.boxed ? 12px : root.kind == "attachment" ? 8px : 4px;
+        width: 20px;
+        height: 20px;
+        opacity: hover.has-hover || input.has-focus || grip-touch.has-hover ? 0.7 : 0;
+        accessible-role: button;
+        accessible-label: "Block menu";
+        accessible-action-default => {
+            menu.show();
+        }
+        Icon {
+            source: Icons.grip;
+            size: 16px;
+            color: Theme.muted;
+        }
+
+        grip-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                menu.show();
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: -24px;
+        y: 26px;
+        width: 176px;
+        MenuBox {
+            VerticalLayout {
+                padding: 4.8px;
+                if root.kind != "attachment": VerticalLayout {
+                    for entry in [
+                        { id: "paragraph", label: "Text" },
+                        { id: "heading", label: "Heading" },
+                        { id: "todo", label: "To-do" },
+                        { id: "bullet", label: "Bullet" },
+                        { id: "numbered", label: "Numbered" },
+                        { id: "quote", label: "Quote" },
+                        { id: "callout", label: "Callout" },
+                        { id: "code", label: "Code" },
+                    ]: BlockMenuEntry {
+                        text: entry.label;
+                        current: entry.id == root.kind;
+                        clicked => {
+                            menu.close();
+                            Shell.set-kind(root.block.id, entry.id);
+                        }
+                    }
+                    Rectangle {
+                        height: 8px;
+                        Rectangle {
+                            y: 3.5px;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+                    }
+                }
+                if root.kind == "attachment" && Shell.can-save: BlockMenuEntry {
+                    text: "Save a copy…";
+                    icon: Icons.files;
+                    has-icon: true;
+                    clicked => {
+                        menu.close();
+                        Shell.save-attachment(root.block.id);
+                    }
+                }
+                BlockMenuEntry {
+                    text: "Delete";
+                    icon: Icons.trash;
+                    has-icon: true;
+                    danger: true;
+                    clicked => {
+                        menu.close();
+                        Shell.delete-block(root.block.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------ editor
+
+export component EditorColumn inherits Rectangle {
+    property <int> rev: Shell.note-rev;
+    changed rev => {
+        title.text = Shell.note-title;
+    }
+    property <int> focus-seq: Shell.focus-seq;
+    changed focus-seq => {
+        root.take-focus();
+    }
+    init => {
+        root.take-focus();
+    }
+    function take-focus() {
+        if (Shell.focus-target == "title") {
+            title.focus();
+            title.set-selection-offsets(1000000, 1000000);
+        }
+    }
+
+    scroll := InkScroll {
+        width: parent.width;
+        height: parent.height;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            // .editor: at most 44rem wide, centred, at least 1.25rem aside.
+            width: scroll.visible-width;
+            padding-left: max(28px, (scroll.visible-width - 704px) / 2);
+            padding-right: max(20px, (scroll.visible-width - 704px) / 2);
+            padding-top: 8px;
+            alignment: start;
+            if Shell.note-gone: Notice {
+                text: "This note was deleted on another device.";
+                closable: false;
+            }
+            if Shell.editor-problem != "": VerticalLayout {
+                padding-bottom: 8px;
+                Notice {
+                    text: Shell.editor-problem;
+                    dismissed => {
+                        Shell.dismiss-editor-problem();
+                    }
+                }
+            }
+            Rectangle {
+                min-height: title.preferred-height + 2.4px;
+                Text {
+                    width: parent.width;
+                    y: 2.4px;
+                    text: "Untitled";
+                    visible: title.text == "";
+                    font-family: Theme.display-font;
+                    font-size: 30.4px;
+                    font-weight: 800;
+                    color: Theme.muted.transparentize(0.25);
+                }
+
+                FocusScope {
+                    y: 2.4px;
+                    width: parent.width;
+                    height: title.preferred-height;
+                    // Enter (or the down arrow) goes on in the first block.
+                    capture-key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == Key.DownArrow) {
+                            if (Shell.blocks.length > 0) {
+                                Shell.focus-block(Shell.blocks[0].id);
+                            } else {
+                                Shell.add-block-end();
+                            }
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    title := TextInput {
+                        width: parent.width;
+                        text: Shell.note-title;
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-family: Theme.display-font;
+                        font-size: 30.4px;
+                        font-weight: 800;
+                        color: Theme.text;
+                        selection-background-color: Theme.selection;
+                        selection-foreground-color: Theme.text;
+                        edited => {
+                            Shell.title-edited(self.text);
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 8px;
+            }
+
+            for block in Shell.blocks: BlockRow {
+                block: block;
+            }
+            // .tail: a click below the last block continues the note.
+            Rectangle {
+                min-height: 96px;
+                TouchArea {
+                    mouse-cursor: text;
+                    clicked => {
+                        Shell.add-block-end();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------- side panel
+
+component OutlineEntry inherits Rectangle {
+    in property <OutlineItem> item;
+    HorizontalLayout {
+        padding-left: 9.6px;
+        padding-right: 9.6px;
+        padding-top: 2.4px;
+        padding-bottom: 2.4px;
+        Text {
+            text: root.item.text;
+            font-size: 13.6px;
+            color: touch.has-hover ? Theme.accent-ink : Theme.text;
+            wrap: word-wrap;
+        }
+    }
+
+    if touch.has-hover: Rectangle {
+        x: 0px;
+        width: 2px;
+        background: Theme.accent;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.focus-block(root.item.id);
+        }
+    }
+}
+
+component Backlink inherits Rectangle {
+    in property <LinkCard> card;
+    accessible-role: button;
+    accessible-label: root.card.title;
+    accessible-action-default => {
+        Shell.select-note(root.card.id);
+    }
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.muted : Theme.line;
+    background: Theme.raised;
+    VerticalLayout {
+        padding-left: 9.6px;
+        padding-right: 9.6px;
+        padding-top: 7.2px;
+        padding-bottom: 7.2px;
+        Text {
+            text: root.card.title == "" ? "Untitled" : root.card.title;
+            font-family: Theme.display-font;
+            font-weight: 700;
+            font-size: 13.6px;
+            color: Theme.text;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.card.detail;
+            font-size: 12px;
+            color: Theme.muted;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: 2 * 17.5px;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.select-note(root.card.id);
+        }
+    }
+}
+
+component LinkChip inherits Rectangle {
+    in property <LinkTarget> target;
+    accessible-role: button;
+    accessible-label: (root.target.exists ? "Open " : "Create ") + root.target.title;
+    accessible-action-default => {
+        Shell.open-link(root.target.title);
+    }
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    border-width: root.target.exists ? 0px : 1px;
+    border-color: Theme.accent-2;
+    background: root.target.exists ? Theme.tint : transparent;
+    HorizontalLayout {
+        padding-left: 6.4px;
+        padding-right: 6.4px;
+        padding-top: 0.8px;
+        padding-bottom: 0.8px;
+        Text {
+            text: "[[" + root.target.title + "]]";
+            font-size: 13.1px;
+            font-weight: 600;
+            color: Theme.accent-2;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.open-link(root.target.title);
+        }
+    }
+}
+
+component PanelLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <image> icon;
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 14.4px;
+    padding-bottom: 6.4px;
+    SectionLabel {
+        text: root.text;
+        icon: root.icon;
+        has-icon: true;
+    }
+}
+
+component SidePanel inherits Rectangle {
+    scroll := InkScroll {
+        width: parent.width;
+        height: parent.height;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: scroll.visible-width;
+            padding-top: 4.8px;
+            padding-bottom: 16px;
+            alignment: start;
+            PanelLabel {
+                text: "OUTLINE";
+                icon: Icons.list-details;
+            }
+
+            if Shell.outline.length == 0: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Text {
+                    text: "Headings show up here.";
+                    font-size: 12.8px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            if Shell.outline.length > 0: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Rectangle {
+                    Rectangle {
+                        x: 0px;
+                        width: 1.5px;
+                        background: Theme.line;
+                    }
+
+                    VerticalLayout {
+                        for item in Shell.outline: OutlineEntry {
+                            item: item;
+                        }
+                    }
+                }
+            }
+
+            PanelLabel {
+                text: "LINKED FROM · " + Shell.backlinks.length;
+                icon: Icons.link;
+            }
+
+            if Shell.backlinks.length == 0: HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                Text {
+                    text: "No note links here yet. Type [[ in another note to link to this one.";
+                    font-size: 12.8px;
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+            if Shell.backlinks.length > 0: VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 6.4px;
+                for card in Shell.backlinks: Backlink {
+                    card: card;
+                }
+            }
+            if Shell.link-targets.length > 0: PanelLabel {
+                text: "LINKS TO · " + Shell.link-targets.length;
+                icon: Icons.hash;
+            }
+            if Shell.link-targets.length > 0: VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 4.8px;
+                for target in Shell.link-targets: HorizontalLayout {
+                    alignment: start;
+                    LinkChip {
+                        target: target;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component StatusBar inherits Rectangle {
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 5.8px;
+        padding-bottom: 4.8px;
+        spacing: 16px;
+        Text {
+            text: Shell.sync-label;
+            font-size: 12px;
+            color: Theme.muted;
+        }
+
+        Text {
+            text: "Encrypted on this device";
+            font-size: 12px;
+            color: Theme.muted;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: Shell.word-status;
+            font-size: 12px;
+            color: Theme.muted;
+        }
+    }
+}
+
+component Placeholder inherits Rectangle {
+    in property <string> text;
+    VerticalLayout {
+        alignment: center;
+        spacing: 14.4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 384px;
+                height: 230px;
+                border-radius: 10px;
+                background: Theme.ink;
+                drop-shadow-color: Theme.ink;
+                drop-shadow-blur: 0px;
+                drop-shadow-offset-x: 5px;
+                drop-shadow-offset-y: 5px;
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: parent.width - 4px;
+                    height: parent.height - 4px;
+                    border-radius: 8px;
+                    clip: true;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: Theme.empty-art;
+                        image-fit: cover;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component NotePane inherits Rectangle {
+    background: Theme.bg;
+    min-width: 320px;
+    // Placed explicitly, so the pane's width (which decides whether the
+    // side panel shows) does not come from its own content.
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        if Shell.tabs.length > 0: TabsBar { }
+        if Shell.view == "graph": GraphPane {
+            vertical-stretch: 1;
+        }
+        if Shell.view == "note" && Shell.has-note: NoteBar { }
+        if Shell.view == "note" && Shell.has-note: HorizontalLayout {
+            vertical-stretch: 1;
+            EditorColumn {
+                horizontal-stretch: 1;
+            }
+
+            // The side panel goes first when the pane is narrow (as in the web app).
+            if root.width >= 640px: Rectangle {
+                width: 1px;
+                background: Theme.line;
+            }
+            if root.width >= 640px: SidePanel {
+                width: 248px;
+            }
+        }
+        if Shell.view == "note" && Shell.has-note: StatusBar { }
+        if Shell.view == "note" && !Shell.has-note: Placeholder {
+            vertical-stretch: 1;
+            text: "Pick a note, or start a new one.";
+        }
+    }
+}

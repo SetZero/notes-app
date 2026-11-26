@@ -1,5 +1,5 @@
 import { IconCircleCheck, IconLogin2 } from "@tabler/icons-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import hero from "../art/hero.webp";
 import type { Provider } from "../hal/OidcSignIn";
 import { AppViewModel } from "../viewmodels/AppViewModel";
@@ -21,6 +21,14 @@ export function Welcome({ app }: { app: AppViewModel }) {
   const [accountId, setAccountId] = useState(state.draft?.accountId ?? "");
   const [phrase, setPhrase] = useState("");
   const [deviceName, setDeviceName] = useState(state.draft?.deviceName ?? AppViewModel.suggestDeviceName);
+
+  // The sign-in turned out to own an account already: open that one instead.
+  const existing = state.existingAccount;
+  useEffect(() => {
+    if (!existing) return;
+    setMode("recover");
+    setAccountId(existing);
+  }, [existing]);
 
   // A new account needs a sign-in, an invite code, or either of them.
   const signInOffered = state.providers.length > 0 && (mode === "recover" || state.enrollment !== "invite");
@@ -55,6 +63,22 @@ export function Welcome({ app }: { app: AppViewModel }) {
             </span>
           </h1>
           <p className="muted">Okaeri! Your notes are end-to-end encrypted and readable on your devices only.</p>
+
+          {existing && (
+            <div className="existing" role="status">
+              <strong>You already have notes with this sign-in.</strong>
+              <p>They are encrypted, so this device needs one of these to open them:</p>
+              <ul>
+                <li>
+                  On a device that has your notes, open <em>⋯ → Add a device</em> and scan its QR code with this device, or open the link it shows here.
+                </li>
+                <li>Or enter your 24 recovery words below and sign in once more. The account ID is filled in.</li>
+              </ul>
+              <button type="button" className="link" onClick={() => app.dismissExistingAccount()}>
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div className="tabs" role="tablist">
             <button type="button" role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>

@@ -1,0 +1,30 @@
+[package]
+name = "notes-shell"
+version = "0.1.0"
+edition = "2021"
+description = "The Slint user interface of the notes app, shared by the desktop, Android and device builds. Names no platform."
+publish = false
+build = "build.rs"
+
+[dependencies]
+notes-core = { path = "../../common/core" }
+# No backend and no renderer here: the app that builds the shell picks the
+# ones for its platform (winit on desktop, android-activity, a display on
+# Zephyr). Cargo merges its features into this dependency.
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "compat-1-18"] }
+# Decodes the artwork. Slint's own image decoders come with a renderer,
+# which only the app that builds the shell chooses.
+png = "0.18.1"
+# Draws the SVG icons and the seal; the same version Slint uses.
+resvg = { version = "0.49", default-features = false }
+# Pictures in notes (attachments), decoded in plain Rust for every target.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+# The QR code for adding a device.
+qrcodegen = "1.8"
+
+[dev-dependencies]
+# Runs the window inside tests: no screen, key events dispatched in-process.
+i-slint-backend-testing = "=1.19.1"
+
+[build-dependencies]
+slint-build = "1.19.1"

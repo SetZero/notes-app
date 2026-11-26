@@ -1,0 +1,101 @@
+// The window. The same files serve every platform that runs the Slint shell.
+
+import "fonts/NotoSerif-Regular.ttf";
+import "fonts/NotoSerif-Bold.ttf";
+import { Theme, Icons, Layout } from "theme.slint";
+import { Shell, NoteItem, FolderItem, TagItem, TagRow, TabItem, BlockItem, OutlineItem, LinkCard, LinkTarget, DeviceItem, MenuOption, PaletteRow, GraphDot, PhoneCard, TodoPreview } from "shell.slint";
+import { WelcomeScreen, KitScreen, LoadingScreen } from "welcome.slint";
+import { Sidebar } from "sidebar.slint";
+import { NoteList } from "notelist.slint";
+import { NotePane } from "notepane.slint";
+import { Dialogs } from "dialogs.slint";
+import { BlockPopover, Palette } from "overlays.slint";
+import { PhoneWorkspace } from "phone.slint";
+
+export { Theme, Icons, Layout, Shell, NoteItem, FolderItem, TagItem, TagRow, TabItem, BlockItem, OutlineItem, LinkCard, LinkTarget, DeviceItem, MenuOption, PaletteRow, GraphDot, PhoneCard, TodoPreview }
+
+// The three columns of the web app's workspace.
+component WorkspaceScreen inherits Rectangle {
+    background: Theme.bg;
+    init => {
+        Layout.phone = false;
+    }
+    keys := FocusScope {
+        // Ctrl+K: to the search box, from anywhere.
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                Shell.open-palette();
+                return accept;
+            }
+            return reject;
+        }
+        HorizontalLayout {
+            Sidebar {
+                width: 264px;
+            }
+
+            Rectangle {
+                width: 2px;
+                background: Theme.ink;
+            }
+
+            NoteList {
+                width: 336px;
+            }
+
+            Rectangle {
+                width: 1.5px;
+                background: Theme.line;
+            }
+
+            NotePane {
+                horizontal-stretch: 1;
+            }
+        }
+    }
+
+}
+
+export component AppWindow inherits Window {
+    title: "Notes";
+    icon: Theme.icon;
+    preferred-width: 1280px;
+    preferred-height: 820px;
+    min-width: 360px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-size: 16px;
+
+    // Below 900px the three columns do not fit: one screen at a time, as on
+    // a phone. The system's bars and the on-screen keyboard are kept clear.
+    function update-layout() {
+        Layout.phone = self.width < 900px;
+        Layout.inset-top = self.safe-area-insets.top;
+        Layout.inset-bottom = max(self.safe-area-insets.bottom, self.virtual-keyboard-size.height);
+    }
+    init => {
+        root.update-layout();
+    }
+    changed width => {
+        root.update-layout();
+    }
+    changed height => {
+        root.update-layout();
+    }
+    changed safe-area-insets => {
+        root.update-layout();
+    }
+    changed virtual-keyboard-size => {
+        root.update-layout();
+    }
+
+    if Shell.screen == "loading" || Shell.screen == "failed": LoadingScreen { }
+    if Shell.screen == "welcome": WelcomeScreen { }
+    if Shell.screen == "kit": KitScreen { }
+    // Switched on the width itself, so resizing a window switches too.
+    if Shell.screen == "workspace" && root.width >= 900px: WorkspaceScreen { }
+    if Shell.screen == "workspace" && root.width < 900px: PhoneWorkspace { }
+    if Shell.screen == "workspace" && Shell.menu-kind != "": BlockPopover { }
+    if Shell.screen == "workspace" && Shell.palette-open: Palette { }
+    if Shell.screen == "workspace" && Shell.dialog != "": Dialogs { }
+}

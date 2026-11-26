@@ -18,7 +18,9 @@ fn hex(data: &[u8]) -> String {
 #[tokio::test]
 async fn health_meta_and_security_headers() {
     let app = app().await;
-    let (status, headers, body) = app.send(None, Method::GET, "/healthz", None, &[], Body::empty()).await;
+    let (status, headers, body) = app
+        .send(None, Method::GET, "/healthz", None, &[], Body::empty())
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, b"ok");
     assert_eq!(headers["x-content-type-options"], "nosniff");
@@ -35,10 +37,15 @@ async fn health_meta_and_security_headers() {
 #[tokio::test]
 async fn account_creation_requires_the_invite_code() {
     let app = app().await;
-    let request = |invite: &str| {
-        json!({ "invite_code": invite, "device_name": "laptop", "recovery_verifier": b64(&[1u8; 32]) })
-    };
-    let (status, body) = app.call(Method::POST, "/v1/accounts", None, Some(request("wrong-invite-code-000000"))).await;
+    let request = |invite: &str| json!({ "invite_code": invite, "device_name": "laptop", "recovery_verifier": b64(&[1u8; 32]) });
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/v1/accounts",
+            None,
+            Some(request("wrong-invite-code-000000")),
+        )
+        .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body["code"], "invalid_invite");
     assert!(body["request_id"].as_str().unwrap().len() > 10);
@@ -54,7 +61,9 @@ async fn account_creation_requires_the_invite_code() {
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
-    let (status, body) = app.call(Method::POST, "/v1/accounts", None, Some(request(INVITE))).await;
+    let (status, body) = app
+        .call(Method::POST, "/v1/accounts", None, Some(request(INVITE)))
+        .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(body["token"].as_str().unwrap().len(), 44);
 }
@@ -62,7 +71,11 @@ async fn account_creation_requires_the_invite_code() {
 #[tokio::test]
 async fn input_validation_rejects_bad_fields() {
     let app = app().await;
-    for (name, verifier) in [("", b64(&[1u8; 32])), ("ok", b64(&[1u8; 31])), ("bad\u{7}name", b64(&[1u8; 32]))] {
+    for (name, verifier) in [
+        ("", b64(&[1u8; 32])),
+        ("ok", b64(&[1u8; 31])),
+        ("bad\u{7}name", b64(&[1u8; 32])),
+    ] {
         let (status, body) = app
             .call(
                 Method::POST,
@@ -76,7 +89,14 @@ async fn input_validation_rejects_bad_fields() {
     }
     // Malformed JSON gets a problem document, not a plain-text error.
     let (status, headers, _) = app
-        .send(None, Method::POST, "/v1/accounts", None, &[("content-type", "application/json")], Body::from("{"))
+        .send(
+            None,
+            Method::POST,
+            "/v1/accounts",
+            None,
+            &[("content-type", "application/json")],
+            Body::from("{"),
+        )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(headers["content-type"], "application/problem+json");
@@ -86,7 +106,12 @@ async fn input_validation_rejects_bad_fields() {
 async fn protected_endpoints_need_a_valid_token() {
     let app = app().await;
     let account = app.create_account("laptop").await;
-    for token in [None, Some("not-base64!"), Some(b64(&[0u8; 32]).as_str()), Some(b64(&[0u8; 16]).as_str())] {
+    for token in [
+        None,
+        Some("not-base64!"),
+        Some(b64(&[0u8; 32]).as_str()),
+        Some(b64(&[0u8; 16]).as_str()),
+    ] {
         for path in ["/v1/changes?since=0", "/v1/devices", "/v1/events"] {
             let (status, body) = app.call(Method::GET, path, token, None).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED, "{path} {token:?}");
@@ -104,7 +129,13 @@ async fn push_and_pull_follow_last_writer_wins() {
     let t = now_ms();
 
     let (status, body) = app
-        .push(&account.token, vec![block(B1, &version(t, 0), &[1u8; 32]), block(B2, &version(t, 0), &[2u8; 32])])
+        .push(
+            &account.token,
+            vec![
+                block(B1, &version(t, 0), &[1u8; 32]),
+                block(B2, &version(t, 0), &[2u8; 32]),
+            ],
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["results"][0]["status"], "accepted");
@@ -184,14 +215,23 @@ async fn push_rejects_bad_blocks_individually() {
     assert_eq!(body["results"][3]["status"], "accepted");
 
     // Structurally invalid input fails the whole request.
-    let (status, _) = app.push(&account.token, vec![block("not-a-uuid", &version(t, 0), &[1u8; 32])]).await;
+    let (status, _) = app
+        .push(
+            &account.token,
+            vec![block("not-a-uuid", &version(t, 0), &[1u8; 32])],
+        )
+        .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, _) = app.push(&account.token, vec![]).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     // A ciphertext shorter than an authentication tag cannot be valid.
-    let (status, _) = app.push(&account.token, vec![block(B1, &version(t, 0), &[1u8; 8])]).await;
+    let (status, _) = app
+        .push(&account.token, vec![block(B1, &version(t, 0), &[1u8; 8])])
+        .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    let too_many = (0..101).map(|_| block(B1, &version(t, 0), &[1u8; 32])).collect();
+    let too_many = (0..101)
+        .map(|_| block(B1, &version(t, 0), &[1u8; 32]))
+        .collect();
     let (status, _) = app.push(&account.token, too_many).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
@@ -202,23 +242,33 @@ async fn accounts_are_isolated_from_each_other() {
     let alice = app.create_account("alice").await;
     let bob = app.create_account("bob").await;
     let t = now_ms();
-    app.push(&alice.token, vec![block(B1, &version(t, 0), &[1u8; 32])]).await;
+    app.push(&alice.token, vec![block(B1, &version(t, 0), &[1u8; 32])])
+        .await;
 
     let (_, page) = app.pull(&bob.token, "since=0").await;
     assert_eq!(page["changes"].as_array().unwrap().len(), 0);
 
     // Bob can use the same block id without touching Alice's block.
-    let (_, body) = app.push(&bob.token, vec![block(B1, &version(t - 5000, 0), &[2u8; 32])]).await;
+    let (_, body) = app
+        .push(
+            &bob.token,
+            vec![block(B1, &version(t - 5000, 0), &[2u8; 32])],
+        )
+        .await;
     assert_eq!(body["results"][0]["status"], "accepted");
     assert_eq!(body["results"][0]["seq"], 1);
     let (_, page) = app.pull(&alice.token, "since=0").await;
     assert_eq!(page["changes"][0]["ciphertext"], b64(&[1u8; 32]));
 
     // Bob cannot see or revoke Alice's device.
-    let (_, devices) = app.call(Method::GET, "/v1/devices", Some(&bob.token), None).await;
+    let (_, devices) = app
+        .call(Method::GET, "/v1/devices", Some(&bob.token), None)
+        .await;
     assert_eq!(devices["devices"].as_array().unwrap().len(), 1);
     let path = format!("/v1/devices/{}", alice.device_id);
-    let (status, _) = app.call(Method::DELETE, &path, Some(&bob.token), None).await;
+    let (status, _) = app
+        .call(Method::DELETE, &path, Some(&bob.token), None)
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = app.pull(&alice.token, "since=0").await;
     assert_eq!(status, StatusCode::OK);
@@ -253,49 +303,111 @@ async fn pairing_adds_a_device_exactly_once() {
     // Polling needs the poll token; a device token or a wrong token is not enough.
     let (status, _) = app.call(Method::GET, &poll_path, None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _) = app.call(Method::GET, &poll_path, Some(&owner.token), None).await;
+    let (status, _) = app
+        .call(Method::GET, &poll_path, Some(&owner.token), None)
+        .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, body) = app.call(Method::GET, &poll_path, Some(poll_token), None).await;
+    let (status, body) = app
+        .call(Method::GET, &poll_path, Some(poll_token), None)
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, json!({ "state": "pending" }));
 
     // Approving before claiming is a conflict-free "not found" for everyone.
-    let (status, _) = app.call(Method::POST, &approve_path, Some(&owner.token), Some(approval.clone())).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &approve_path,
+            Some(&owner.token),
+            Some(approval.clone()),
+        )
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Claiming needs a device token and works once.
     let claim = json!({ "channel": channel });
-    let (status, _) = app.call(Method::POST, "/v1/pairings/claim", None, Some(claim.clone())).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            "/v1/pairings/claim",
+            None,
+            Some(claim.clone()),
+        )
+        .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, claimed) = app.call(Method::POST, "/v1/pairings/claim", Some(&owner.token), Some(claim.clone())).await;
+    let (status, claimed) = app
+        .call(
+            Method::POST,
+            "/v1/pairings/claim",
+            Some(&owner.token),
+            Some(claim.clone()),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{claimed}");
     assert_eq!(claimed["device_name"], "esp32");
     assert_eq!(claimed["pake_msg"], b64(&[5u8; 33]));
-    let (status, body) = app.call(Method::POST, "/v1/pairings/claim", Some(&other.token), Some(claim)).await;
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/v1/pairings/claim",
+            Some(&other.token),
+            Some(claim),
+        )
+        .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["code"], "pairing_state_conflict");
 
     // Only the claiming account can approve.
-    let (status, _) = app.call(Method::POST, &approve_path, Some(&other.token), Some(approval.clone())).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &approve_path,
+            Some(&other.token),
+            Some(approval.clone()),
+        )
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _) = app.call(Method::POST, &approve_path, Some(&owner.token), Some(approval.clone())).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &approve_path,
+            Some(&owner.token),
+            Some(approval.clone()),
+        )
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, _) = app.call(Method::POST, &approve_path, Some(&owner.token), Some(approval)).await;
+    let (status, _) = app
+        .call(
+            Method::POST,
+            &approve_path,
+            Some(&owner.token),
+            Some(approval),
+        )
+        .await;
     assert_eq!(status, StatusCode::CONFLICT);
 
     // The new device gets its token and the wrapped key once.
-    let (status, delivered) = app.call(Method::GET, &poll_path, Some(poll_token), None).await;
+    let (status, delivered) = app
+        .call(Method::GET, &poll_path, Some(poll_token), None)
+        .await;
     assert_eq!(status, StatusCode::OK, "{delivered}");
     assert_eq!(delivered["state"], "approved");
     assert_eq!(delivered["account_id"], owner.account_id);
     assert_eq!(delivered["pake_msg"], b64(&[6u8; 33]));
-    assert_eq!(delivered["wrapped_account_key"]["ciphertext"], b64(&[2u8; 64]));
+    assert_eq!(
+        delivered["wrapped_account_key"]["ciphertext"],
+        b64(&[2u8; 64])
+    );
     let new_token = delivered["token"].as_str().unwrap();
-    let (status, _) = app.call(Method::GET, &poll_path, Some(poll_token), None).await;
+    let (status, _) = app
+        .call(Method::GET, &poll_path, Some(poll_token), None)
+        .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // The new token belongs to the owner's account.
-    let (_, devices) = app.call(Method::GET, "/v1/devices", Some(new_token), None).await;
+    let (_, devices) = app
+        .call(Method::GET, "/v1/devices", Some(new_token), None)
+        .await;
     let devices = devices["devices"].as_array().unwrap();
     assert_eq!(devices.len(), 2);
     assert_eq!(devices.iter().filter(|d| d["current"] == true).count(), 1);
@@ -325,7 +437,11 @@ async fn revoked_devices_lose_access_immediately() {
             Some(json!({ "device_name": "phone", "recovery_verifier": b64(&[9u8; 32]) })),
         )
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "unknown account looks like a wrong verifier");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "unknown account looks like a wrong verifier"
+    );
     let (status, phone) = app
         .call(
             Method::POST,
@@ -339,14 +455,20 @@ async fn revoked_devices_lose_access_immediately() {
     let phone_id = phone["device_id"].as_str().unwrap();
 
     let path = format!("/v1/devices/{phone_id}");
-    let (status, _) = app.call(Method::DELETE, &path, Some(&account.token), None).await;
+    let (status, _) = app
+        .call(Method::DELETE, &path, Some(&account.token), None)
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, _) = app.call(Method::DELETE, &path, Some(&account.token), None).await;
+    let (status, _) = app
+        .call(Method::DELETE, &path, Some(&account.token), None)
+        .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "revoking twice is harmless");
 
     let (status, _) = app.pull(phone_token, "since=0").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (_, devices) = app.call(Method::GET, "/v1/devices", Some(&account.token), None).await;
+    let (_, devices) = app
+        .call(Method::GET, "/v1/devices", Some(&account.token), None)
+        .await;
     assert_eq!(devices["devices"].as_array().unwrap().len(), 1);
 }
 
@@ -360,55 +482,148 @@ async fn blobs_are_verified_limited_and_private() {
     let path = format!("/v1/blobs/{hash}");
     let octets = [("content-type", "application/octet-stream")];
 
-    let (status, _, _) = app.send(None, Method::HEAD, &path, Some(&alice.token), &[], Body::empty()).await;
+    let (status, _, _) = app
+        .send(
+            None,
+            Method::HEAD,
+            &path,
+            Some(&alice.token),
+            &[],
+            Body::empty(),
+        )
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Wrong content for the hash.
     let (status, _, body) = app
-        .send(None, Method::PUT, &path, Some(&alice.token), &octets, Body::from(vec![1u8; 10]))
+        .send(
+            None,
+            Method::PUT,
+            &path,
+            Some(&alice.token),
+            &octets,
+            Body::from(vec![1u8; 10]),
+        )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
 
     // Too large.
     let big = vec![0u8; 2000];
     let big_path = format!("/v1/blobs/{}", hex(&Sha256::digest(&big)));
-    let (status, _, _) = app.send(None, Method::PUT, &big_path, Some(&alice.token), &octets, Body::from(big)).await;
+    let (status, _, _) = app
+        .send(
+            None,
+            Method::PUT,
+            &big_path,
+            Some(&alice.token),
+            &octets,
+            Body::from(big),
+        )
+        .await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 
     // Path tricks never reach the file system.
-    for bad in ["/v1/blobs/..%2F..%2Fnotes.db", "/v1/blobs/ABCDEF", &format!("/v1/blobs/{}", "g".repeat(64))] {
-        let (status, _, _) = app.send(None, Method::GET, bad, Some(&alice.token), &[], Body::empty()).await;
+    for bad in [
+        "/v1/blobs/..%2F..%2Fnotes.db",
+        "/v1/blobs/ABCDEF",
+        &format!("/v1/blobs/{}", "g".repeat(64)),
+    ] {
+        let (status, _, _) = app
+            .send(
+                None,
+                Method::GET,
+                bad,
+                Some(&alice.token),
+                &[],
+                Body::empty(),
+            )
+            .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     }
 
     let (status, _, _) = app
-        .send(None, Method::PUT, &path, Some(&alice.token), &octets, Body::from(data.clone()))
+        .send(
+            None,
+            Method::PUT,
+            &path,
+            Some(&alice.token),
+            &octets,
+            Body::from(data.clone()),
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED);
     let (status, _, _) = app
-        .send(None, Method::PUT, &path, Some(&alice.token), &octets, Body::from(data.clone()))
+        .send(
+            None,
+            Method::PUT,
+            &path,
+            Some(&alice.token),
+            &octets,
+            Body::from(data.clone()),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "second upload is a no-op");
 
-    let (status, headers, _) = app.send(None, Method::HEAD, &path, Some(&alice.token), &[], Body::empty()).await;
+    let (status, headers, _) = app
+        .send(
+            None,
+            Method::HEAD,
+            &path,
+            Some(&alice.token),
+            &[],
+            Body::empty(),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(headers["content-length"], "1000");
 
-    let (status, _, body) = app.send(None, Method::GET, &path, Some(&alice.token), &[], Body::empty()).await;
+    let (status, _, body) = app
+        .send(
+            None,
+            Method::GET,
+            &path,
+            Some(&alice.token),
+            &[],
+            Body::empty(),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, data);
 
     let (status, headers, body) = app
-        .send(None, Method::GET, &path, Some(&alice.token), &[("range", "bytes=900-")], Body::empty())
+        .send(
+            None,
+            Method::GET,
+            &path,
+            Some(&alice.token),
+            &[("range", "bytes=900-")],
+            Body::empty(),
+        )
         .await;
     assert_eq!(status, StatusCode::PARTIAL_CONTENT);
     assert_eq!(headers["content-range"], "bytes 900-999/1000");
     assert_eq!(body, &data[900..]);
 
     // Another account cannot read it, even knowing the hash.
-    let (status, _, _) = app.send(None, Method::GET, &path, Some(&bob.token), &[], Body::empty()).await;
+    let (status, _, _) = app
+        .send(
+            None,
+            Method::GET,
+            &path,
+            Some(&bob.token),
+            &[],
+            Body::empty(),
+        )
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _, _) = app.send(None, Method::GET, &path, None, &[], Body::empty()).await;
+    let (status, _, _) = app
+        .send(None, Method::GET, &path, None, &[], Body::empty())
+        .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
@@ -425,9 +640,27 @@ async fn blob_quota_is_enforced_per_account() {
     let second = vec![2u8; 1000];
     let p1 = format!("/v1/blobs/{}", hex(&Sha256::digest(&first)));
     let p2 = format!("/v1/blobs/{}", hex(&Sha256::digest(&second)));
-    let (status, _, _) = app.send(None, Method::PUT, &p1, Some(&account.token), &octets, Body::from(first)).await;
+    let (status, _, _) = app
+        .send(
+            None,
+            Method::PUT,
+            &p1,
+            Some(&account.token),
+            &octets,
+            Body::from(first),
+        )
+        .await;
     assert_eq!(status, StatusCode::CREATED);
-    let (status, _, _) = app.send(None, Method::PUT, &p2, Some(&account.token), &octets, Body::from(second)).await;
+    let (status, _, _) = app
+        .send(
+            None,
+            Method::PUT,
+            &p2,
+            Some(&account.token),
+            &octets,
+            Body::from(second),
+        )
+        .await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
@@ -436,7 +669,10 @@ async fn oversized_json_bodies_are_refused() {
     let app = app_with(|c| c.limits.max_request_bytes = 2048).await;
     let account = app.create_account("laptop").await;
     let (status, body) = app
-        .push(&account.token, vec![block(B1, &version(now_ms(), 0), &[1u8; 4096])])
+        .push(
+            &account.token,
+            vec![block(B1, &version(now_ms(), 0), &[1u8; 4096])],
+        )
         .await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
 }
@@ -464,7 +700,11 @@ async fn enrollment_and_bad_tokens_are_rate_limited_per_ip() {
         }
         assert_eq!(status, StatusCode::FORBIDDEN);
     }
-    assert_eq!(limited, Some(10), "the 11th guess from one address is refused");
+    assert_eq!(
+        limited,
+        Some(10),
+        "the 11th guess from one address is refused"
+    );
 
     // Guessing device tokens is throttled too.
     let ip: IpAddr = "203.0.113.8".parse().unwrap();
@@ -472,7 +712,14 @@ async fn enrollment_and_bad_tokens_are_rate_limited_per_ip() {
     let mut statuses = Vec::new();
     for _ in 0..22 {
         let (status, headers, _) = app
-            .send(Some(ip), Method::GET, "/v1/devices", Some(&guess), &[], Body::empty())
+            .send(
+                Some(ip),
+                Method::GET,
+                "/v1/devices",
+                Some(&guess),
+                &[],
+                Body::empty(),
+            )
             .await;
         if status == StatusCode::TOO_MANY_REQUESTS {
             assert!(headers.contains_key("retry-after"));
@@ -483,7 +730,9 @@ async fn enrollment_and_bad_tokens_are_rate_limited_per_ip() {
     assert_eq!(statuses[20], StatusCode::TOO_MANY_REQUESTS);
 
     // Another address is not affected.
-    let (status, _) = app.call(Method::GET, "/v1/devices", Some(&guess), None).await;
+    let (status, _) = app
+        .call(Method::GET, "/v1/devices", Some(&guess), None)
+        .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
@@ -501,7 +750,10 @@ async fn forwarded_for_is_only_trusted_from_configured_proxies() {
                 Method::POST,
                 "/v1/accounts",
                 None,
-                &[("content-type", "application/json"), ("x-forwarded-for", forwarded)],
+                &[
+                    ("content-type", "application/json"),
+                    ("x-forwarded-for", forwarded),
+                ],
                 Body::from(body),
             )
             .await
@@ -512,7 +764,10 @@ async fn forwarded_for_is_only_trusted_from_configured_proxies() {
     for _ in 0..10 {
         assert_eq!(send(proxy, "198.51.100.1").await, StatusCode::FORBIDDEN);
     }
-    assert_eq!(send(proxy, "198.51.100.1").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        send(proxy, "198.51.100.1").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
     assert_eq!(send(proxy, "198.51.100.2").await, StatusCode::FORBIDDEN);
 
     // A direct client cannot dodge its limit by inventing the header.
@@ -520,7 +775,10 @@ async fn forwarded_for_is_only_trusted_from_configured_proxies() {
     for _ in 0..10 {
         assert_eq!(send(direct, "198.51.100.99").await, StatusCode::FORBIDDEN);
     }
-    assert_eq!(send(direct, "198.51.100.77").await, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        send(direct, "198.51.100.77").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
 }
 
 #[tokio::test]
@@ -569,11 +827,21 @@ async fn cleanup_removes_expired_rows_and_old_deletion_markers() {
     let now = now_ms();
 
     // A block, then its deletion marker, then a block that stays.
-    let (_, r) = app.push(&a.token, vec![block(B1, &version(now - 2000, 0), &[1u8; 32])]).await;
+    let (_, r) = app
+        .push(
+            &a.token,
+            vec![block(B1, &version(now - 2000, 0), &[1u8; 32])],
+        )
+        .await;
     assert_eq!(r["results"][0]["status"], "accepted", "{r}");
     let mut marker = block(B1, &version(now - 1000, 0), &[0u8; 16]);
     marker["deleted"] = json!(true);
-    let (_, r) = app.push(&a.token, vec![marker, block(B2, &version(now - 1000, 1), &[2u8; 32])]).await;
+    let (_, r) = app
+        .push(
+            &a.token,
+            vec![marker, block(B2, &version(now - 1000, 1), &[2u8; 32])],
+        )
+        .await;
     assert_eq!(r["results"][0]["status"], "accepted", "{r}");
     let cursor = r["cursor"].as_i64().unwrap();
 
@@ -622,11 +890,17 @@ async fn cleanup_removes_expired_rows_and_old_deletion_markers() {
 #[tokio::test]
 async fn web_app_is_served_with_a_strict_content_security_policy() {
     let web = tempfile::tempdir().unwrap();
-    std::fs::write(web.path().join("index.html"), "<!doctype html><title>Notes</title>").unwrap();
+    std::fs::write(
+        web.path().join("index.html"),
+        "<!doctype html><title>Notes</title>",
+    )
+    .unwrap();
     let dir = web.path().to_path_buf();
     let app = app_with(move |config| config.server.static_dir = Some(dir)).await;
 
-    let (status, headers, body) = app.send(None, Method::GET, "/app/", None, &[], Body::empty()).await;
+    let (status, headers, body) = app
+        .send(None, Method::GET, "/app/", None, &[], Body::empty())
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.starts_with(b"<!doctype html>"));
     let csp = headers["content-security-policy"].to_str().unwrap();
@@ -640,19 +914,35 @@ async fn web_app_is_served_with_a_strict_content_security_policy() {
     assert_eq!(headers["cross-origin-opener-policy"], "same-origin");
 
     // Relative URLs in the page only work below "/app/".
-    for (path, expected) in [("/app", StatusCode::PERMANENT_REDIRECT), ("/", StatusCode::TEMPORARY_REDIRECT)] {
-        let (status, headers, _) = app.send(None, Method::GET, path, None, &[], Body::empty()).await;
+    for (path, expected) in [
+        ("/app", StatusCode::PERMANENT_REDIRECT),
+        ("/", StatusCode::TEMPORARY_REDIRECT),
+    ] {
+        let (status, headers, _) = app
+            .send(None, Method::GET, path, None, &[], Body::empty())
+            .await;
         assert_eq!(status, expected, "{path}");
         assert_eq!(headers["location"], "/app/");
     }
 
     // Files outside the directory are out of reach.
-    for path in ["/app/../Cargo.toml", "/app/%2e%2e/Cargo.toml", "/app/missing.js"] {
-        let (status, _, _) = app.send(None, Method::GET, path, None, &[], Body::empty()).await;
+    for path in [
+        "/app/../Cargo.toml",
+        "/app/%2e%2e/Cargo.toml",
+        "/app/missing.js",
+    ] {
+        let (status, _, _) = app
+            .send(None, Method::GET, path, None, &[], Body::empty())
+            .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
     }
 
     // The API itself may load nothing at all.
-    let (_, headers, _) = app.send(None, Method::GET, "/healthz", None, &[], Body::empty()).await;
-    assert_eq!(headers["content-security-policy"], "default-src 'none'; frame-ancestors 'none'");
+    let (_, headers, _) = app
+        .send(None, Method::GET, "/healthz", None, &[], Body::empty())
+        .await;
+    assert_eq!(
+        headers["content-security-policy"],
+        "default-src 'none'; frame-ancestors 'none'"
+    );
 }

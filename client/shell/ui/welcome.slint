@@ -1,0 +1,559 @@
+// The screens before the workspace: loading, welcome (three ways in) and
+// the recovery kit of a new account. The landscape behind a card.
+
+import { Theme, Icons, Layout } from "theme.slint";
+import { Shell } from "shell.slint";
+import { InkButton, IconButton, Icon, Field, Area, Brand, Notice, Caption, Card } from "controls.slint";
+
+// The banner art, faded towards the background.
+export component Scenic inherits Rectangle {
+    background: Theme.bg;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Theme.banner;
+        image-fit: cover;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg.transparentize(0.8) 0%, Theme.bg.transparentize(0.45) 100%);
+    }
+
+    @children
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    horizontal-stretch: 1;
+    border-radius: 6px;
+    background: root.active ? Theme.raised : touch.has-hover ? Theme.panel : transparent;
+    border-width: root.active ? 1.5px : 0px;
+    border-color: Theme.ink;
+    HorizontalLayout {
+        padding: 6px;
+        Text {
+            text: root.text;
+            color: root.active ? Theme.accent : Theme.text;
+            font-weight: root.active ? 700 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Labeled inherits VerticalLayout {
+    in property <string> label;
+    spacing: 4px;
+    Caption {
+        text: root.label;
+    }
+
+    @children
+}
+
+// "Sign in with Keycloak", "Signed in as …", or waiting for the browser.
+component SignIn inherits VerticalLayout {
+    in property <string> server;
+    spacing: 6px;
+    if Shell.signed-in-as != "": Rectangle {
+        border-radius: 6px;
+        border-width: 1.5px;
+        border-color: Theme.accent-2;
+        HorizontalLayout {
+            padding: 8px;
+            padding-left: 12px;
+            spacing: 6.4px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.check;
+                    size: 18px;
+                    color: Theme.accent-2;
+                }
+            }
+
+            Text {
+                text: "Signed in as " + Shell.signed-in-as;
+                color: Theme.accent-2;
+                font-weight: 600;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if Shell.signed-in-as == "" && Shell.signing-in: HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: "Waiting for the sign-in in your browser…";
+            color: Theme.muted;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        InkButton {
+            text: "Cancel";
+            clicked => {
+                Shell.cancel-sign-in();
+            }
+        }
+    }
+    if Shell.signed-in-as == "" && !Shell.signing-in: VerticalLayout {
+        spacing: 6px;
+        for provider in Shell.providers: InkButton {
+            horizontal-stretch: 1;
+            text: "Sign in with " + root.label(provider);
+            icon: Icons.key;
+            has-icon: true;
+            enabled: !Shell.busy;
+            clicked => {
+                Shell.sign-in-with(root.server, provider);
+            }
+        }
+    }
+
+    // The provider's id, as the web app labels it.
+    pure function label(id: string) -> string {
+        if (id == "keycloak") {
+            return "Keycloak";
+        }
+        return id;
+    }
+}
+
+component RecoverForm inherits VerticalLayout {
+    spacing: 10px;
+    property <int> rev: Shell.welcome-rev;
+    changed rev => {
+        account.text = Shell.prefill-account;
+    }
+    Text {
+        text: "Open your account on this device with your recovery kit.";
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+
+    Labeled {
+        label: "Server";
+        server := Field {
+            text: Shell.default-server;
+            placeholder: "https://notes.example.org";
+            edited(text) => {
+                Shell.server-changed(text);
+            }
+        }
+    }
+
+    Labeled {
+        label: "Account ID";
+        account := Field {
+            text: Shell.prefill-account;
+            placeholder: "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
+        }
+    }
+
+    Labeled {
+        label: "Recovery phrase (24 words)";
+        words := Area {
+            placeholder: "word word word …";
+        }
+    }
+
+    Labeled {
+        label: "Name of this device";
+        device := Field {
+            text: Shell.default-device;
+        }
+    }
+
+    // An account made with a sign-in also needs the sign-in to recover.
+    if Shell.providers.length > 0: SignIn {
+        server: server.text;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        InkButton {
+            text: Shell.busy ? "Opening…" : "Open account";
+            primary: true;
+            enabled: !Shell.busy && !Shell.signing-in;
+            clicked => {
+                Shell.recover(server.text, account.text, words.text, device.text);
+            }
+        }
+    }
+}
+
+component CreateForm inherits VerticalLayout {
+    // A new account needs a sign-in, an invite code, or either of them.
+    property <bool> sign-in-offered: Shell.providers.length > 0 && Shell.enrollment != "invite";
+    property <bool> invite-offered: Shell.enrollment != "oidc" || Shell.providers.length == 0;
+    spacing: 10px;
+    Text {
+        text: "Start a new account. Your notes are encrypted on this device; the server only stores what it cannot read.";
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+
+    Labeled {
+        label: "Server";
+        server := Field {
+            text: Shell.default-server;
+            placeholder: "https://notes.example.org";
+            edited(text) => {
+                Shell.server-changed(text);
+            }
+        }
+    }
+
+    if root.sign-in-offered: SignIn {
+        server: server.text;
+    }
+    if root.sign-in-offered && root.invite-offered && Shell.signed-in-as == "": Text {
+        text: "or with an invite code";
+        color: Theme.muted;
+        font-size: 13.6px;
+        horizontal-alignment: center;
+    }
+    if root.invite-offered && Shell.signed-in-as == "": Labeled {
+        label: "Invite code";
+        invite := Field {
+            placeholder: "From whoever runs the server";
+            edited(text) => {
+                root.invite-text = text;
+            }
+        }
+    }
+
+    Labeled {
+        label: "Name of this device";
+        device := Field {
+            text: Shell.default-device;
+        }
+    }
+
+    property <string> invite-text;
+
+    HorizontalLayout {
+        alignment: end;
+        InkButton {
+            text: Shell.busy ? "Creating…" : "Create account";
+            primary: true;
+            enabled: !Shell.busy && !Shell.signing-in && (Shell.signed-in-as != "" || root.invite-offered);
+            clicked => {
+                Shell.create-account(server.text, root.invite-text, device.text);
+            }
+        }
+    }
+}
+
+component JoinForm inherits VerticalLayout {
+    spacing: 10px;
+    if !Shell.joining: VerticalLayout {
+        spacing: 10px;
+        Text {
+            text: "On a device that has your account, open the menu, choose \"Add a device\" and copy the link under the QR code. Paste it here.";
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+
+        Labeled {
+            label: "Link from the other device";
+            link := Field {
+                placeholder: "https://…#join=…";
+            }
+        }
+
+        Labeled {
+            label: "Name of this device";
+            device := Field {
+                text: Shell.default-device;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            InkButton {
+                text: Shell.busy ? "Starting…" : "Join";
+                primary: true;
+                enabled: !Shell.busy;
+                clicked => {
+                    Shell.begin-join(link.text, device.text);
+                }
+            }
+        }
+    }
+    if Shell.joining: VerticalLayout {
+        spacing: 12px;
+        Text {
+            text: Shell.join-channel == "" ? "Asking the server for a pairing…" : "Type this number on your other device and confirm there:";
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Theme.ink;
+            background: Theme.bg;
+            height: 64px;
+            Text {
+                text: Shell.join-channel;
+                font-family: Theme.mono-font;
+                font-size: 34px;
+                font-weight: 700;
+                letter-spacing: 6px;
+                color: Theme.accent;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Text {
+            text: "Waiting for the other device…";
+            color: Theme.muted;
+            font-size: 12px;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            InkButton {
+                text: "Cancel";
+                clicked => {
+                    Shell.cancel-join();
+                }
+            }
+        }
+    }
+}
+
+export component WelcomeScreen inherits Scenic {
+    property <int> tab <=> Shell.welcome-tab;
+    // On a narrow screen the three tabs get short labels, so they fit.
+    property <bool> short-tabs: root.width < 560px;
+    card := Card {
+        width: min(560px, parent.width - 32px);
+        height: min(self.preferred-height, parent.height - 32px);
+        x: (parent.width - self.width) / 2;
+        y: max(16px, (parent.height - self.height) / 2);
+        VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            HorizontalLayout {
+                Brand {
+                    font-size: 30px;
+                }
+
+                Rectangle { }
+
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Theme.night ? Icons.sun : Icons.moon;
+                        label: Theme.night ? "Switch to the day theme" : "Switch to the night theme";
+                        clicked => {
+                            Theme.night = !Theme.night;
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: "Your notes, on every device, end-to-end encrypted.";
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+                    Tab {
+                        text: root.short-tabs ? "Open" : "Open my account";
+                        active: root.tab == 0;
+                        clicked => {
+                            root.tab = 0;
+                            Shell.dismiss-problem();
+                        }
+                    }
+
+                    Tab {
+                        text: root.short-tabs ? "New" : "New account";
+                        active: root.tab == 1;
+                        clicked => {
+                            root.tab = 1;
+                            Shell.dismiss-problem();
+                        }
+                    }
+
+                    Tab {
+                        text: root.short-tabs ? "Join" : "Join with a link";
+                        active: root.tab == 2;
+                        clicked => {
+                            root.tab = 2;
+                            Shell.dismiss-problem();
+                        }
+                    }
+                }
+            }
+
+            if Shell.problem != "": Notice {
+                text: Shell.problem;
+                dismissed => {
+                    Shell.dismiss-problem();
+                }
+            }
+
+            if Shell.notice != "": Rectangle {
+                border-radius: 6px;
+                border-width: 1.5px;
+                border-color: Theme.accent-2;
+                background: Theme.tint;
+                HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 12px;
+                    spacing: 8px;
+                    Text {
+                        text: Shell.notice;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+
+                    VerticalLayout {
+                        alignment: start;
+                        IconButton {
+                            icon: Icons.x;
+                            label: "Dismiss";
+                            size: 14px;
+                            clicked => {
+                                Shell.dismiss-notice();
+                            }
+                        }
+                    }
+                }
+            }
+            if root.tab == 0: RecoverForm { }
+            if root.tab == 1: CreateForm { }
+            if root.tab == 2: JoinForm { }
+        }
+    }
+}
+
+// Server, account ID and the 24 words, selectable for copying.
+export component KitDetails inherits VerticalLayout {
+    spacing: 8px;
+    Caption {
+        text: "Server";
+    }
+
+    Field {
+        text: Shell.kit-server;
+        read-only: true;
+    }
+
+    Caption {
+        text: "Account ID";
+    }
+
+    Field {
+        text: Shell.kit-account;
+        read-only: true;
+    }
+
+    Caption {
+        text: "Recovery phrase";
+    }
+
+    Area {
+        text: Shell.kit-phrase;
+        read-only: true;
+        font-family: Theme.mono-font;
+    }
+}
+
+export component KitScreen inherits Scenic {
+    Card {
+        width: min(600px, parent.width - 32px);
+        height: min(self.preferred-height, parent.height - 32px);
+        x: (parent.width - self.width) / 2;
+        y: max(16px, (parent.height - self.height) / 2);
+        VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            Brand {
+                font-size: 26px;
+            }
+
+            Text {
+                text: "Your recovery kit";
+                font-family: Theme.display-font;
+                font-size: 22px;
+                font-weight: 700;
+                color: Theme.text;
+            }
+
+            Text {
+                text: "Write these down and keep them somewhere safe. They are the only way back into your account if you lose this device. Whoever has them can read all your notes.";
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+
+            KitDetails { }
+
+            HorizontalLayout {
+                alignment: end;
+                InkButton {
+                    text: "I have stored it";
+                    primary: true;
+                    clicked => {
+                        Shell.kit-done();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component LoadingScreen inherits Scenic {
+    Card {
+        width: 300px;
+        height: self.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Brand { }
+            }
+
+            Text {
+                text: Shell.screen == "failed" ? Shell.problem : "Opening your notes…";
+                color: Shell.screen == "failed" ? Theme.danger : Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

@@ -11,7 +11,8 @@ use axum::body::Body;
 use axum::http::Method;
 use common::*;
 use notes_core::hal::{
-    Entropy, FileStore, HalError, HttpRequest, HttpResponse, HttpTransport, NetworkMonitor, SecureStore, TimeSource,
+    Entropy, FileStore, HalError, HttpRequest, HttpResponse, HttpTransport, NetworkMonitor,
+    SecureStore, TimeSource,
 };
 use notes_core::Core;
 use std::cell::{Cell, RefCell};
@@ -36,11 +37,21 @@ struct TestPlatform<'a> {
 
 impl HttpTransport for TestPlatform<'_> {
     async fn send(&self, request: HttpRequest) -> Result<HttpResponse, HalError> {
-        let path = request.url.strip_prefix(SERVER).ok_or_else(|| HalError("unexpected host".into()))?;
-        let headers: Vec<(&str, &str)> = request.headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        let path = request
+            .url
+            .strip_prefix(SERVER)
+            .ok_or_else(|| HalError("unexpected host".into()))?;
+        let headers: Vec<(&str, &str)> = request
+            .headers
+            .iter()
+            .map(|(n, v)| (*n, v.as_str()))
+            .collect();
         let method = Method::from_bytes(request.method.as_bytes()).unwrap();
         let body = request.body.map(Body::from).unwrap_or_else(Body::empty);
-        let (status, response_headers, body) = self.app.send(None, method, path, None, &headers, body).await;
+        let (status, response_headers, body) = self
+            .app
+            .send(None, method, path, None, &headers, body)
+            .await;
         Ok(HttpResponse {
             status: status.as_u16(),
             headers: response_headers
@@ -57,7 +68,10 @@ impl FileStore for TestPlatform<'_> {
         Ok(self.disk.files.borrow().get(name).cloned())
     }
     async fn file_write(&self, name: &str, data: &[u8]) -> Result<(), HalError> {
-        self.disk.files.borrow_mut().insert(name.into(), data.to_vec());
+        self.disk
+            .files
+            .borrow_mut()
+            .insert(name.into(), data.to_vec());
         Ok(())
     }
     async fn file_remove(&self, name: &str) -> Result<(), HalError> {
@@ -65,7 +79,14 @@ impl FileStore for TestPlatform<'_> {
         Ok(())
     }
     async fn file_list(&self, prefix: &str) -> Result<Vec<String>, HalError> {
-        Ok(self.disk.files.borrow().keys().filter(|k| k.starts_with(prefix)).cloned().collect())
+        Ok(self
+            .disk
+            .files
+            .borrow()
+            .keys()
+            .filter(|k| k.starts_with(prefix))
+            .cloned()
+            .collect())
     }
 }
 
@@ -74,7 +95,10 @@ impl SecureStore for TestPlatform<'_> {
         Ok(self.disk.secrets.borrow().get(name).cloned())
     }
     async fn secret_put(&self, name: &str, data: &[u8]) -> Result<(), HalError> {
-        self.disk.secrets.borrow_mut().insert(name.into(), data.to_vec());
+        self.disk
+            .secrets
+            .borrow_mut()
+            .insert(name.into(), data.to_vec());
         Ok(())
     }
     async fn secret_remove(&self, name: &str) -> Result<(), HalError> {
@@ -114,9 +138,18 @@ struct Device<'a> {
 async fn device_on<'a>(app: &'a TestApp, disk: Rc<Disk>) -> Device<'a> {
     let online = Rc::new(Cell::new(true));
     let clock_offset_ms = Rc::new(Cell::new(0));
-    let platform =
-        TestPlatform { app, disk: disk.clone(), online: online.clone(), clock_offset_ms: clock_offset_ms.clone() };
-    Device { core: Core::open(platform).await.unwrap(), disk, online, clock_offset_ms }
+    let platform = TestPlatform {
+        app,
+        disk: disk.clone(),
+        online: online.clone(),
+        clock_offset_ms: clock_offset_ms.clone(),
+    };
+    Device {
+        core: Core::open(platform).await.unwrap(),
+        disk,
+        online,
+        clock_offset_ms,
+    }
 }
 
 async fn device(app: &TestApp) -> Device<'_> {
@@ -124,24 +157,60 @@ async fn device(app: &TestApp) -> Device<'_> {
 }
 
 fn texts(device: &Device<'_>, note_id: &str) -> Vec<String> {
-    device.core.get_note(note_id).map(|n| n.blocks.into_iter().map(|b| b.text).collect()).unwrap_or_default()
+    device
+        .core
+        .get_note(note_id)
+        .map(|n| n.blocks.into_iter().map(|b| b.text).collect())
+        .unwrap_or_default()
 }
 
 #[tokio::test]
 async fn two_devices_share_notes_and_the_server_sees_only_ciphertext() {
     let app = app().await;
     let laptop = device(&app).await;
-    let kit = laptop.core.create_account(SERVER, INVITE, "laptop").await.unwrap();
+    let kit = laptop
+        .core
+        .create_account(SERVER, INVITE, "laptop")
+        .await
+        .unwrap();
     assert_eq!(kit.phrase.split(' ').count(), 24);
 
     let note = laptop.core.create_note("").await.unwrap();
-    laptop.core.set_title(&note.note_id, "Shopping list for Saturday").await.unwrap();
+    laptop
+        .core
+        .set_title(&note.note_id, "Shopping list for Saturday")
+        .await
+        .unwrap();
     let first = &note.blocks[0];
-    laptop.core.update_block(&first.block_id, "todo", "sourdough bread", BTreeMap::new()).await.unwrap();
-    let second = laptop.core.insert_block(&note.note_id, Some(&first.block_id), "todo", "oat milk").await.unwrap();
-    laptop.core.insert_block(&note.note_id, Some(&first.block_id), "paragraph", "in between").await.unwrap();
-    laptop.core.insert_block(&note.note_id, None, "heading", "on top").await.unwrap();
-    assert_eq!(texts(&laptop, &note.note_id), ["on top", "sourdough bread", "in between", "oat milk"]);
+    laptop
+        .core
+        .update_block(&first.block_id, "todo", "sourdough bread", BTreeMap::new())
+        .await
+        .unwrap();
+    let second = laptop
+        .core
+        .insert_block(&note.note_id, Some(&first.block_id), "todo", "oat milk")
+        .await
+        .unwrap();
+    laptop
+        .core
+        .insert_block(
+            &note.note_id,
+            Some(&first.block_id),
+            "paragraph",
+            "in between",
+        )
+        .await
+        .unwrap();
+    laptop
+        .core
+        .insert_block(&note.note_id, None, "heading", "on top")
+        .await
+        .unwrap();
+    assert_eq!(
+        texts(&laptop, &note.note_id),
+        ["on top", "sourdough bread", "in between", "oat milk"]
+    );
     assert_eq!(laptop.core.status().pending, 5);
 
     let report = laptop.core.sync().await.unwrap();
@@ -150,11 +219,18 @@ async fn two_devices_share_notes_and_the_server_sees_only_ciphertext() {
 
     // A second device joins with the recovery kit and sees the same note.
     let phone = device(&app).await;
-    phone.core.recover(SERVER, &kit.account_id, &kit.phrase, "phone").await.unwrap();
+    phone
+        .core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "phone")
+        .await
+        .unwrap();
     let report = phone.core.sync().await.unwrap();
     assert_eq!(report.pulled, 5);
     assert_eq!(report.changed_notes, std::slice::from_ref(&note.note_id));
-    assert_eq!(texts(&phone, &note.note_id), ["on top", "sourdough bread", "in between", "oat milk"]);
+    assert_eq!(
+        texts(&phone, &note.note_id),
+        ["on top", "sourdough bread", "in between", "oat milk"]
+    );
     let listed = phone.core.list_notes();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].title, "Shopping list for Saturday");
@@ -163,12 +239,19 @@ async fn two_devices_share_notes_and_the_server_sees_only_ciphertext() {
     // Changes travel in both directions, deletions included.
     let mut done = BTreeMap::new();
     done.insert("done".to_string(), "true".to_string());
-    phone.core.update_block(&second.block_id, "todo", "oat milk", done.clone()).await.unwrap();
+    phone
+        .core
+        .update_block(&second.block_id, "todo", "oat milk", done.clone())
+        .await
+        .unwrap();
     phone.core.delete_block(&first.block_id).await.unwrap();
     phone.core.sync().await.unwrap();
     let report = laptop.core.sync().await.unwrap();
     assert_eq!(report.pulled, 2);
-    assert_eq!(texts(&laptop, &note.note_id), ["on top", "in between", "oat milk"]);
+    assert_eq!(
+        texts(&laptop, &note.note_id),
+        ["on top", "in between", "oat milk"]
+    );
     let view = laptop.core.get_note(&note.note_id).unwrap();
     assert_eq!(view.blocks[2].attrs, done);
 
@@ -183,9 +266,18 @@ async fn two_devices_share_notes_and_the_server_sees_only_ciphertext() {
         all
     };
     assert!(!haystacks.is_empty());
-    for needle in ["Shopping", "sourdough", "oat milk", "in between", "todo", "paragraph"] {
+    for needle in [
+        "Shopping",
+        "sourdough",
+        "oat milk",
+        "in between",
+        "todo",
+        "paragraph",
+    ] {
         assert!(
-            !haystacks.iter().any(|h| h.windows(needle.len()).any(|w| w == needle.as_bytes())),
+            !haystacks
+                .iter()
+                .any(|h| h.windows(needle.len()).any(|w| w == needle.as_bytes())),
             "\"{needle}\" found in stored data"
         );
     }
@@ -218,21 +310,39 @@ async fn the_later_edit_of_a_block_wins_and_other_blocks_merge() {
     let kit = a.core.create_account(SERVER, INVITE, "a").await.unwrap();
     let note = a.core.create_note("").await.unwrap();
     let shared = note.blocks[0].block_id.clone();
-    a.core.update_block(&shared, "paragraph", "original", BTreeMap::new()).await.unwrap();
+    a.core
+        .update_block(&shared, "paragraph", "original", BTreeMap::new())
+        .await
+        .unwrap();
     a.core.sync().await.unwrap();
     let b = device(&app).await;
-    b.core.recover(SERVER, &kit.account_id, &kit.phrase, "b").await.unwrap();
+    b.core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "b")
+        .await
+        .unwrap();
     b.core.sync().await.unwrap();
 
     // Both edit the same block while offline, and each adds one of its own.
     a.online.set(false);
     b.online.set(false);
     assert_eq!(a.core.sync().await.err().unwrap().code, "offline");
-    a.core.update_block(&shared, "paragraph", "edited on a", BTreeMap::new()).await.unwrap();
-    a.core.insert_block(&note.note_id, Some(&shared), "paragraph", "added on a").await.unwrap();
+    a.core
+        .update_block(&shared, "paragraph", "edited on a", BTreeMap::new())
+        .await
+        .unwrap();
+    a.core
+        .insert_block(&note.note_id, Some(&shared), "paragraph", "added on a")
+        .await
+        .unwrap();
     b.clock_offset_ms.set(5_000);
-    b.core.update_block(&shared, "paragraph", "edited on b, later", BTreeMap::new()).await.unwrap();
-    b.core.insert_block(&note.note_id, Some(&shared), "paragraph", "added on b").await.unwrap();
+    b.core
+        .update_block(&shared, "paragraph", "edited on b, later", BTreeMap::new())
+        .await
+        .unwrap();
+    b.core
+        .insert_block(&note.note_id, Some(&shared), "paragraph", "added on b")
+        .await
+        .unwrap();
 
     a.online.set(true);
     b.online.set(true);
@@ -252,12 +362,29 @@ async fn the_later_edit_of_a_block_wins_and_other_blocks_merge() {
 async fn state_survives_a_restart_and_unsent_changes_are_sent_later() {
     let app = app().await;
     let first_run = device(&app).await;
-    first_run.core.create_account(SERVER, INVITE, "laptop").await.unwrap();
+    first_run
+        .core
+        .create_account(SERVER, INVITE, "laptop")
+        .await
+        .unwrap();
     let note = first_run.core.create_note("").await.unwrap();
-    first_run.core.set_title(&note.note_id, "written before the restart").await.unwrap();
+    first_run
+        .core
+        .set_title(&note.note_id, "written before the restart")
+        .await
+        .unwrap();
     first_run.core.sync().await.unwrap();
     first_run.online.set(false);
-    first_run.core.update_block(&note.blocks[0].block_id, "paragraph", "not uploaded yet", BTreeMap::new()).await.unwrap();
+    first_run
+        .core
+        .update_block(
+            &note.blocks[0].block_id,
+            "paragraph",
+            "not uploaded yet",
+            BTreeMap::new(),
+        )
+        .await
+        .unwrap();
     let disk = first_run.disk.clone();
     drop(first_run);
 
@@ -265,7 +392,10 @@ async fn state_survives_a_restart_and_unsent_changes_are_sent_later() {
     let status = second_run.core.status();
     assert!(status.signed_in);
     assert_eq!((status.notes, status.pending), (1, 1));
-    assert_eq!(second_run.core.list_notes()[0].title, "written before the restart");
+    assert_eq!(
+        second_run.core.list_notes()[0].title,
+        "written before the restart"
+    );
     assert_eq!(texts(&second_run, &note.note_id), ["not uploaded yet"]);
     let report = second_run.core.sync().await.unwrap();
     assert_eq!((report.pushed, report.pulled), (1, 0));
@@ -274,9 +404,14 @@ async fn state_survives_a_restart_and_unsent_changes_are_sent_later() {
     let token_worked = second_run.core.list_devices().await.unwrap().len();
     assert_eq!(token_worked, 1);
     second_run.core.sign_out(true).await.unwrap();
-    assert!(second_run.disk.files.borrow().is_empty() && second_run.disk.secrets.borrow().is_empty());
+    assert!(
+        second_run.disk.files.borrow().is_empty() && second_run.disk.secrets.borrow().is_empty()
+    );
     assert!(!second_run.core.status().signed_in);
-    assert_eq!(second_run.core.create_note("").await.err().unwrap().code, "not_signed_in");
+    assert_eq!(
+        second_run.core.create_note("").await.err().unwrap().code,
+        "not_signed_in"
+    );
 }
 
 #[tokio::test]
@@ -285,7 +420,15 @@ async fn a_tampering_server_or_disk_is_detected() {
     let a = device(&app).await;
     let kit = a.core.create_account(SERVER, INVITE, "a").await.unwrap();
     let note = a.core.create_note("").await.unwrap();
-    a.core.update_block(&note.blocks[0].block_id, "paragraph", "the real text", BTreeMap::new()).await.unwrap();
+    a.core
+        .update_block(
+            &note.blocks[0].block_id,
+            "paragraph",
+            "the real text",
+            BTreeMap::new(),
+        )
+        .await
+        .unwrap();
     a.core.sync().await.unwrap();
 
     // The server operator rewrites history: the block's ciphertext is
@@ -300,10 +443,16 @@ async fn a_tampering_server_or_disk_is_detected() {
         .unwrap();
 
     let b = device(&app).await;
-    b.core.recover(SERVER, &kit.account_id, &kit.phrase, "b").await.unwrap();
+    b.core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "b")
+        .await
+        .unwrap();
     let report = b.core.sync().await.unwrap();
     assert_eq!((report.pulled, report.undecryptable), (0, 2));
-    assert!(b.core.list_notes().is_empty(), "forged blocks are not shown");
+    assert!(
+        b.core.list_notes().is_empty(),
+        "forged blocks are not shown"
+    );
 
     // A wrong phrase never gets a device, and says so without contacting
     // the account.
@@ -311,9 +460,33 @@ async fn a_tampering_server_or_disk_is_detected() {
     let mut words: Vec<&str> = kit.phrase.split(' ').collect();
     let other = (1..24).find(|i| words[*i] != words[0]).unwrap();
     words.swap(0, other);
-    assert_eq!(c.core.recover(SERVER, &kit.account_id, &words.join(" "), "c").await.err().unwrap().code, "bad_phrase");
-    assert_eq!(c.core.create_account(SERVER, "wrong-invite-code-000000", "c").await.err().unwrap().code, "invalid_invite");
-    assert_eq!(c.core.create_account("http://example.com", INVITE, "c").await.err().unwrap().code, "input");
+    assert_eq!(
+        c.core
+            .recover(SERVER, &kit.account_id, &words.join(" "), "c")
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "bad_phrase"
+    );
+    assert_eq!(
+        c.core
+            .create_account(SERVER, "wrong-invite-code-000000", "c")
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "invalid_invite"
+    );
+    assert_eq!(
+        c.core
+            .create_account("http://example.com", INVITE, "c")
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
 
     // Someone edits the device's storage: the changed block is dropped at
     // the next start instead of being shown.
@@ -328,8 +501,14 @@ async fn a_tampering_server_or_disk_is_detected() {
         files.insert(name, serde_json::to_vec(&stored).unwrap());
     }
     let reopened = device_on(&app, disk).await;
-    let after = reopened.core.get_note(&note.note_id).expect("the untouched header is still there");
-    assert!(after.blocks.is_empty(), "the altered block failed authentication and is not shown");
+    let after = reopened
+        .core
+        .get_note(&note.note_id)
+        .expect("the untouched header is still there");
+    assert!(
+        after.blocks.is_empty(),
+        "the altered block failed authentication and is not shown"
+    );
 }
 
 #[tokio::test]
@@ -340,15 +519,26 @@ async fn a_device_that_was_away_too_long_resyncs_from_scratch() {
     let keep = a.core.create_note("").await.unwrap();
     a.core.set_title(&keep.note_id, "stays").await.unwrap();
     let gone = a.core.create_note("").await.unwrap();
-    a.core.set_title(&gone.note_id, "will be deleted").await.unwrap();
+    a.core
+        .set_title(&gone.note_id, "will be deleted")
+        .await
+        .unwrap();
     a.core.sync().await.unwrap();
 
     let sleeper = device(&app).await;
-    sleeper.core.recover(SERVER, &kit.account_id, &kit.phrase, "sleeper").await.unwrap();
+    sleeper
+        .core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "sleeper")
+        .await
+        .unwrap();
     sleeper.core.sync().await.unwrap();
     assert_eq!(sleeper.core.list_notes().len(), 2);
     let unsent = sleeper.core.create_note("").await.unwrap();
-    sleeper.core.set_title(&unsent.note_id, "written while away").await.unwrap();
+    sleeper
+        .core
+        .set_title(&unsent.note_id, "written while away")
+        .await
+        .unwrap();
     sleeper.online.set(false);
 
     // Meanwhile the note is deleted, and the server forgets the deletion
@@ -361,14 +551,28 @@ async fn a_device_that_was_away_too_long_resyncs_from_scratch() {
         .execute(app.state.store.pool())
         .await
         .unwrap();
-    assert_eq!(app.state.store.gc_tombstones(now_ms() + 3_600_000, 2).await.unwrap(), 2);
+    assert_eq!(
+        app.state
+            .store
+            .gc_tombstones(now_ms() + 3_600_000, 2)
+            .await
+            .unwrap(),
+        2
+    );
 
     sleeper.online.set(true);
     let report = sleeper.core.sync().await.unwrap();
     assert!(report.full_resync);
-    let titles: Vec<String> = sleeper.core.list_notes().into_iter().map(|n| n.title).collect();
+    let titles: Vec<String> = sleeper
+        .core
+        .list_notes()
+        .into_iter()
+        .map(|n| n.title)
+        .collect();
     assert_eq!(titles.len(), 2, "{titles:?}");
-    assert!(titles.contains(&"stays".to_string()) && titles.contains(&"written while away".to_string()));
+    assert!(
+        titles.contains(&"stays".to_string()) && titles.contains(&"written while away".to_string())
+    );
     a.core.sync().await.unwrap();
     assert_eq!(a.core.list_notes().len(), 2);
 }
@@ -381,7 +585,10 @@ async fn attachments_travel_encrypted_and_are_checked_on_arrival() {
     let note = a.create_note("").await.unwrap();
     // Larger than one chunk, so the chunking is exercised as well.
     let file: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
-    let block = a.add_attachment(&note.note_id, None, " photo.png ", "Image/PNG", &file).await.unwrap();
+    let block = a
+        .add_attachment(&note.note_id, None, " photo.png ", "Image/PNG", &file)
+        .await
+        .unwrap();
     assert_eq!(block.kind, "attachment");
     assert_eq!(block.text, "photo.png");
     assert_eq!(block.attrs["mime"], "image/png");
@@ -391,21 +598,46 @@ async fn attachments_travel_encrypted_and_are_checked_on_arrival() {
     // The file cannot be swapped under an existing attachment block.
     let mut attrs = block.attrs.clone();
     attrs.insert("hash".into(), "0".repeat(64));
-    assert_eq!(a.update_block(&block.block_id, "attachment", "x", attrs).await.err().unwrap().code, "input");
-    assert_eq!(a.insert_block(&note.note_id, None, "attachment", "x").await.err().unwrap().code, "input");
+    assert_eq!(
+        a.update_block(&block.block_id, "attachment", "x", attrs)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
+    assert_eq!(
+        a.insert_block(&note.note_id, None, "attachment", "x")
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
     let big = vec![0u8; notes_core::MAX_ATTACHMENT_BYTES + 1];
-    assert_eq!(a.add_attachment(&note.note_id, None, "big", "x/y", &big).await.err().unwrap().code, "too_large");
+    assert_eq!(
+        a.add_attachment(&note.note_id, None, "big", "x/y", &big)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "too_large"
+    );
 
     a.sync().await.unwrap();
     // On the server: one blob, and nothing of the file in the clear.
-    let blobs: Vec<_> = walk(&app.state.config.server.data_dir.join("blobs")).into_iter().collect();
+    let blobs: Vec<_> = walk(&app.state.config.server.data_dir.join("blobs"))
+        .into_iter()
+        .collect();
     assert_eq!(blobs.len(), 1);
     let stored = std::fs::read(&blobs[0]).unwrap();
     assert!(stored.len() > file.len());
     assert!(!stored.windows(64).any(|w| w == &file[..64]));
 
     let b = device(&app).await;
-    b.recover(SERVER, &kit.account_id, &kit.phrase, "second").await.unwrap();
+    b.recover(SERVER, &kit.account_id, &kit.phrase, "second")
+        .await
+        .unwrap();
     b.sync().await.unwrap();
     let seen = b.get_note(&note.note_id).unwrap();
     assert_eq!(seen.blocks[0].block_id, block.block_id);
@@ -420,9 +652,14 @@ async fn attachments_travel_encrypted_and_are_checked_on_arrival() {
     damaged[1000] ^= 1;
     std::fs::write(&blobs[0], &damaged).unwrap();
     let c = device(&app).await;
-    c.recover(SERVER, &kit.account_id, &kit.phrase, "third").await.unwrap();
+    c.recover(SERVER, &kit.account_id, &kit.phrase, "third")
+        .await
+        .unwrap();
     c.sync().await.unwrap();
-    assert_eq!(c.attachment(&block.block_id).await.err().unwrap().code, "corrupt");
+    assert_eq!(
+        c.attachment(&block.block_id).await.err().unwrap().code,
+        "corrupt"
+    );
     std::fs::write(&blobs[0], &stored).unwrap();
     assert_eq!(c.attachment(&block.block_id).await.unwrap(), file);
 
@@ -431,8 +668,17 @@ async fn attachments_travel_encrypted_and_are_checked_on_arrival() {
     a.sync().await.unwrap();
     b.sync().await.unwrap();
     for device in [&a, &b] {
-        assert!(device.platform().disk.files.borrow().keys().all(|name| !name.starts_with("blob/")));
-        assert_eq!(device.attachment(&block.block_id).await.err().unwrap().code, "not_found");
+        assert!(device
+            .platform()
+            .disk
+            .files
+            .borrow()
+            .keys()
+            .all(|name| !name.starts_with("blob/")));
+        assert_eq!(
+            device.attachment(&block.block_id).await.err().unwrap().code,
+            "not_found"
+        );
     }
 }
 
@@ -448,10 +694,17 @@ async fn folders_are_part_of_the_note_and_sync_with_it() {
     a.sync().await.unwrap();
 
     let b = device(&app).await;
-    b.recover(SERVER, &kit.account_id, &kit.phrase, "second").await.unwrap();
+    b.recover(SERVER, &kit.account_id, &kit.phrase, "second")
+        .await
+        .unwrap();
     b.sync().await.unwrap();
     let folder_of = |device: &Device<'_>, id: &str| {
-        device.list_notes().into_iter().find(|n| n.note_id == id).unwrap().folder
+        device
+            .list_notes()
+            .into_iter()
+            .find(|n| n.note_id == id)
+            .unwrap()
+            .folder
     };
     assert_eq!(folder_of(&b, &note.note_id), "Work/Plans");
     assert_eq!(folder_of(&b, &loose.note_id), "");
@@ -466,7 +719,89 @@ async fn folders_are_part_of_the_note_and_sync_with_it() {
     assert_eq!(folder_of(&a, &loose.note_id), "Work");
     a.set_folder(&loose.note_id, " / ").await.unwrap();
     assert_eq!(folder_of(&a, &loose.note_id), "");
-    assert_eq!(a.set_folder(&loose.note_id, &"x".repeat(300)).await.err().unwrap().code, "input");
+    assert_eq!(
+        a.set_folder(&loose.note_id, &"x".repeat(300))
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
+}
+
+#[tokio::test]
+async fn tags_pins_and_links_sync_and_search_finds_text() {
+    let app = app().await;
+    let a = device(&app).await;
+    let kit = a.create_account(SERVER, INVITE, "first").await.unwrap();
+    let plan = a.create_note("Travel").await.unwrap();
+    a.set_title(&plan.note_id, "Itinerary draft").await.unwrap();
+    let first = plan.blocks[0].block_id.clone();
+    a.update_block(
+        &first,
+        "paragraph",
+        "Rooms are in [[Ryokan shortlist]] near Gion.",
+        BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let todo = a
+        .insert_block(&plan.note_id, Some(&first), "todo", "Book the tea ceremony")
+        .await
+        .unwrap();
+    let done = BTreeMap::from([("done".to_string(), "true".to_string())]);
+    a.update_block(&todo.block_id, "todo", "Book the tea ceremony", done)
+        .await
+        .unwrap();
+    a.insert_block(&plan.note_id, Some(&todo.block_id), "callout", "Cash only")
+        .await
+        .unwrap();
+    a.set_tags(
+        &plan.note_id,
+        &["#travel".into(), "Travel".into(), "kyoto".into()],
+    )
+    .await
+    .unwrap();
+    a.set_pinned(&plan.note_id, true).await.unwrap();
+    a.sync().await.unwrap();
+
+    let b = device(&app).await;
+    b.recover(SERVER, &kit.account_id, &kit.phrase, "second")
+        .await
+        .unwrap();
+    b.sync().await.unwrap();
+    let summary = b
+        .list_notes()
+        .into_iter()
+        .find(|n| n.note_id == plan.note_id)
+        .unwrap();
+    assert_eq!(summary.tags, ["travel", "kyoto"]);
+    assert!(summary.pinned);
+    assert_eq!(summary.links, ["Ryokan shortlist"]);
+    assert_eq!((summary.todos, summary.todos_done), (1, 1));
+    assert_eq!(b.get_note(&plan.note_id).unwrap().blocks[2].kind, "callout");
+
+    // Search looks at text, not only titles, and ignores case.
+    assert_eq!(b.search("GION"), [plan.note_id.as_str()]);
+    assert!(b.search("nowhere").is_empty());
+
+    // Unpinning and clearing tags on one device reaches the other.
+    b.set_pinned(&plan.note_id, false).await.unwrap();
+    b.set_tags(&plan.note_id, &[]).await.unwrap();
+    b.sync().await.unwrap();
+    a.sync().await.unwrap();
+    let note = a.get_note(&plan.note_id).unwrap();
+    assert!(!note.pinned && note.tags.is_empty());
+    assert_eq!(note.title, "Itinerary draft");
+    assert_eq!(note.folder, "Travel");
+    assert_eq!(
+        a.set_tags(&plan.note_id, &["x".repeat(41)])
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
 }
 
 #[tokio::test]
@@ -476,9 +811,24 @@ async fn blocks_can_be_moved_and_attachments_restyled() {
     let kit = a.create_account(SERVER, INVITE, "first").await.unwrap();
     let note = a.create_note("").await.unwrap();
     let one = note.blocks[0].block_id.clone();
-    a.update_block(&one, "paragraph", "one", BTreeMap::new()).await.unwrap();
-    let two = a.insert_block(&note.note_id, Some(&one), "paragraph", "two").await.unwrap().block_id;
-    let pic = a.add_attachment(&note.note_id, Some(&two), "pic.png", "image/png", b"not really a png").await.unwrap();
+    a.update_block(&one, "paragraph", "one", BTreeMap::new())
+        .await
+        .unwrap();
+    let two = a
+        .insert_block(&note.note_id, Some(&one), "paragraph", "two")
+        .await
+        .unwrap()
+        .block_id;
+    let pic = a
+        .add_attachment(
+            &note.note_id,
+            Some(&two),
+            "pic.png",
+            "image/png",
+            b"not really a png",
+        )
+        .await
+        .unwrap();
 
     a.move_block(&pic.block_id, None).await.unwrap();
     assert_eq!(texts(&a, &note.note_id), ["pic.png", "one", "two"]);
@@ -488,25 +838,41 @@ async fn blocks_can_be_moved_and_attachments_restyled() {
     assert_eq!(texts(&a, &note.note_id), ["two", "pic.png", "one"]);
     // Behind itself, or behind a block that is gone: nothing breaks.
     a.move_block(&two, Some(&two)).await.unwrap();
-    a.move_block(&two, Some("00000000-0000-4000-8000-000000000000")).await.unwrap();
+    a.move_block(&two, Some("00000000-0000-4000-8000-000000000000"))
+        .await
+        .unwrap();
     assert_eq!(texts(&a, &note.note_id), ["pic.png", "one", "two"]);
 
     // How an attachment is shown may change; which file it is may not.
     let mut attrs = pic.attrs.clone();
     attrs.insert("width".into(), "40".into());
     attrs.insert("caption".into(), "hidden".into());
-    a.update_block(&pic.block_id, "attachment", "pic.png", attrs.clone()).await.unwrap();
+    a.update_block(&pic.block_id, "attachment", "pic.png", attrs.clone())
+        .await
+        .unwrap();
     attrs.insert("mime".into(), "text/html".into());
-    assert_eq!(a.update_block(&pic.block_id, "attachment", "pic.png", attrs).await.err().unwrap().code, "input");
+    assert_eq!(
+        a.update_block(&pic.block_id, "attachment", "pic.png", attrs)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
 
     a.sync().await.unwrap();
     let b = device(&app).await;
-    b.recover(SERVER, &kit.account_id, &kit.phrase, "second").await.unwrap();
+    b.recover(SERVER, &kit.account_id, &kit.phrase, "second")
+        .await
+        .unwrap();
     b.sync().await.unwrap();
     assert_eq!(texts(&b, &note.note_id), ["pic.png", "one", "two"]);
     let seen = b.get_note(&note.note_id).unwrap();
     assert_eq!(seen.blocks[0].attrs["width"], "40");
-    assert_eq!(b.attachment(&seen.blocks[0].block_id).await.unwrap(), b"not really a png");
+    assert_eq!(
+        b.attachment(&seen.blocks[0].block_id).await.unwrap(),
+        b"not really a png"
+    );
 }
 
 impl<'a> std::ops::Deref for Device<'a> {
@@ -520,21 +886,39 @@ impl<'a> std::ops::Deref for Device<'a> {
 async fn a_device_is_added_by_pairing_and_only_with_the_secret() {
     let app = app().await;
     let laptop = device(&app).await;
-    laptop.core.create_account(SERVER, INVITE, "laptop").await.unwrap();
+    laptop
+        .core
+        .create_account(SERVER, INVITE, "laptop")
+        .await
+        .unwrap();
     let note = laptop.core.create_note("").await.unwrap();
-    laptop.core.set_title(&note.note_id, "Only for my devices").await.unwrap();
+    laptop
+        .core
+        .set_title(&note.note_id, "Only for my devices")
+        .await
+        .unwrap();
     laptop.core.sync().await.unwrap();
 
     // The laptop shows a secret; the phone reads it and gets a number to type.
     let secret = laptop.core.new_pairing_secret().unwrap();
     let phone = device(&app).await;
-    let ticket = phone.core.pairing_begin(SERVER, &secret, "phone").await.unwrap();
+    let ticket = phone
+        .core
+        .pairing_begin(SERVER, &secret, "phone")
+        .await
+        .unwrap();
     assert_eq!(ticket.channel.len(), 6);
-    assert!(!phone.core.pairing_poll().await.unwrap(), "nobody approved yet");
+    assert!(
+        !phone.core.pairing_poll().await.unwrap(),
+        "nobody approved yet"
+    );
 
     let request = laptop.core.pairing_claim(&ticket.channel).await.unwrap();
     assert_eq!(request.device_name, "phone");
-    assert!(!phone.core.pairing_poll().await.unwrap(), "looked up, not approved");
+    assert!(
+        !phone.core.pairing_poll().await.unwrap(),
+        "looked up, not approved"
+    );
     laptop.core.pairing_approve(&secret).await.unwrap();
 
     assert!(phone.core.pairing_poll().await.unwrap());
@@ -549,17 +933,45 @@ async fn a_device_is_added_by_pairing_and_only_with_the_secret() {
     // even if the owner is talked into typing their number and approving.
     let stranger = device(&app).await;
     let guessed = stranger.core.new_pairing_secret().unwrap();
-    let ticket = stranger.core.pairing_begin(SERVER, &guessed, "totally my tablet").await.unwrap();
+    let ticket = stranger
+        .core
+        .pairing_begin(SERVER, &guessed, "totally my tablet")
+        .await
+        .unwrap();
     let shown = laptop.core.new_pairing_secret().unwrap();
     laptop.core.pairing_claim(&ticket.channel).await.unwrap();
     laptop.core.pairing_approve(&shown).await.unwrap();
-    assert_eq!(stranger.core.pairing_poll().await.err().unwrap().code, "pairing_failed");
+    assert_eq!(
+        stranger.core.pairing_poll().await.err().unwrap().code,
+        "pairing_failed"
+    );
     assert!(!stranger.core.status().signed_in);
     // The device the server created for it removed itself again.
     assert_eq!(laptop.core.list_devices().await.unwrap().len(), 2);
 
     // Input that cannot be a secret or a number is refused before any request.
-    assert_eq!(stranger.core.pairing_begin(SERVER, "not-a-secret", "x").await.err().unwrap().code, "bad_pairing_link");
-    assert_eq!(laptop.core.pairing_claim("12345").await.err().unwrap().code, "bad_pairing_code");
-    assert_eq!(laptop.core.pairing_approve(&shown).await.err().unwrap().code, "input");
+    assert_eq!(
+        stranger
+            .core
+            .pairing_begin(SERVER, "not-a-secret", "x")
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "bad_pairing_link"
+    );
+    assert_eq!(
+        laptop.core.pairing_claim("12345").await.err().unwrap().code,
+        "bad_pairing_code"
+    );
+    assert_eq!(
+        laptop
+            .core
+            .pairing_approve(&shown)
+            .await
+            .err()
+            .unwrap()
+            .code,
+        "input"
+    );
 }

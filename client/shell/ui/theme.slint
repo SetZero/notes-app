@@ -1,0 +1,93 @@
+// The "ink poster" look of the web app: the tokens of the "Ink theme"
+// section of client/web/src/style.css and of client/web/src/workspace.css.
+// Sizes in the components follow the web's rem values with 1rem = 16px.
+
+import { Palette } from "std-widgets.slint";
+
+export global Theme {
+    // Follows the system at start; the switch in the sidebar overrides it.
+    in-out property <bool> night: Palette.color-scheme == ColorScheme.dark;
+    // Bundled (fonts/), so headings look the same on every system.
+    out property <string> display-font: "Noto Serif";
+    // Set by the app that builds the shell: monospaced fonts differ per system.
+    in-out property <string> mono-font: "Consolas";
+
+    out property <color> bg: night ? #10142a : #fbf2df;
+    out property <color> panel: night ? #161b36 : #f4e6c9;
+    out property <color> raised: night ? #20274a : #fffaee;
+    out property <color> text: night ? #f4e8d0 : #171d3a;
+    out property <color> muted: night ? #a5a2b8 : #6a6880;
+    out property <color> line: night ? #323b68 : #dcc9a3;
+    out property <color> ink: night ? #05070f : #171d3a;
+    out property <color> accent: night ? #ff5d43 : #cf3421;
+    out property <color> accent-2: night ? #9bb0ff : #27408b;
+    out property <color> accent-ink: night ? #ff7a63 : #b82a19;
+    out property <color> accent-text: night ? #1c0b06 : #fff6e6;
+    out property <color> danger: night ? #ff8a7a : #b3261e;
+    out property <color> warn-bg: night ? #4a3712 : #ffe2a8;
+    out property <color> warn-text: night ? #ffe0a0 : #5a3a00;
+    // accent-2 at 16 % (night) or 10 % (day), as --tint.
+    out property <color> tint: night ? #9bb0ff29 : #27408b1a;
+    out property <color> selection: night ? #ff5d4359 : #cf342159;
+    // dialog::backdrop: accent-2 mixed into a dark veil.
+    out property <color> scrim: night ? #1a2040a6 : #10183aa6;
+
+    // The artwork, decoded on the Rust side (src/art.rs).
+    in property <image> banner-day;
+    in property <image> banner-night;
+    in property <image> empty-art;
+    in property <image> seal;
+    in property <image> icon;
+    out property <image> banner: night ? banner-night : banner-day;
+}
+
+// Phone or desktop, and the edges of the screen the system draws over.
+export global Layout {
+    in-out property <bool> phone;
+    in-out property <length> inset-top;
+    in-out property <length> inset-bottom;
+}
+
+// Tabler icons (ui/icons, MIT), drawn on the Rust side. Shown through
+// `Icon`, which colours them from the theme.
+export global Icons {
+    in property <image> calendar;
+    in property <image> check;
+    in property <image> checkbox;
+    in property <image> chevron-down;
+    in property <image> chevron-left;
+    in property <image> chevron-right;
+    in property <image> code;
+    in property <image> corner-down-left;
+    in property <image> devices;
+    in property <image> dots;
+    in property <image> file-text;
+    in property <image> files;
+    in property <image> folder;
+    in property <image> grip;
+    in property <image> hash;
+    in property <image> heading;
+    in property <image> info;
+    in property <image> key;
+    in property <image> link;
+    in property <image> list;
+    in property <image> list-details;
+    in property <image> list-numbers;
+    in property <image> lock;
+    in property <image> logout;
+    in property <image> menu;
+    in property <image> minus;
+    in property <image> moon;
+    in property <image> paperclip;
+    in property <image> pilcrow;
+    in property <image> pin;
+    in property <image> pin-filled;
+    in property <image> plus;
+    in property <image> qrcode;
+    in property <image> quote;
+    in property <image> search;
+    in property <image> sun;
+    in property <image> graph;
+    in property <image> trash;
+    in property <image> x;
+}

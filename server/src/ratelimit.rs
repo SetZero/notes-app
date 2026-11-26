@@ -62,9 +62,10 @@ impl RateLimiter {
         if buckets.len() > PRUNE_THRESHOLD {
             Self::prune_locked(&mut buckets, now);
         }
-        let bucket = buckets
-            .entry((class, key.to_owned()))
-            .or_insert(Bucket { tokens: capacity, updated: now });
+        let bucket = buckets.entry((class, key.to_owned())).or_insert(Bucket {
+            tokens: capacity,
+            updated: now,
+        });
         let elapsed = now.duration_since(bucket.updated).as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * refill).min(capacity);
         bucket.updated = now;

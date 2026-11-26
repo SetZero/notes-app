@@ -1,0 +1,43 @@
+[package]
+name = "notes-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "The notes app for Windows and Linux: the desktop HAL adapter and the Slint shell."
+publish = false
+
+[[bin]]
+name = "notes"
+path = "src/main.rs"
+
+[dependencies]
+notes-core = { path = "../../common/core" }
+notes-shell = { path = "../shell" }
+# The shell leaves the backend and renderer to the app; this turns on
+# Slint's defaults for the desktop (winit, femtovg with a software fallback).
+slint = "1.19.1"
+# HTTPS with rustls and the system's certificate store. No cookies (the
+# feature is off), redirects are switched off in code.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+tokio = { version = "1.54", features = ["rt-multi-thread"] }
+getrandom = "0.4.3"
+directories = "6.0.0"
+# The local time zone, which the shell needs for "6:04 PM" in the note list.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# The system's file dialog, for attaching files.
+rfd = "0.18"
+# Opens the identity provider's login page in the default browser.
+webbrowser = "1"
+
+# The system's secret store: Windows Credential Manager (DPAPI-protected),
+# the Secret Service (GNOME Keyring, KWallet) on Linux.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true

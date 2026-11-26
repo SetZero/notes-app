@@ -1,0 +1,338 @@
+// The graph of linked notes (client/web/src/views/GraphPane.tsx): notes
+// as dots, [[links]] as lines; a click shows a note's card, "Open" opens it.
+
+import { Theme, Icons } from "theme.slint";
+import { Shell, GraphDot } from "shell.slint";
+import { Icon, IconButton, InkButton, Chip } from "controls.slint";
+
+component Dot inherits Rectangle {
+    in property <GraphDot> dot;
+    in property <length> unit;
+    in property <length> ox;
+    in property <length> oy;
+    property <length> r: root.dot.radius * root.unit;
+    x: root.ox + root.dot.x * root.unit - root.r;
+    y: root.oy + root.dot.y * root.unit - root.r;
+    width: 2 * root.r;
+    height: 2 * root.r;
+    accessible-role: button;
+    accessible-label: root.dot.title;
+    accessible-action-default => {
+        Shell.graph-pick(root.dot.id);
+    }
+    border-radius: root.dot.square ? 3px : root.r;
+    border-width: root.dot.kind == "picked" ? 2.5px : 1.2px;
+    border-color: Theme.ink;
+    background: root.dot.kind == "picked" ? Theme.accent
+        : root.dot.kind == "near" || root.dot.kind == "tagged" ? Theme.accent-2
+        : root.dot.kind == "todo" ? #e0902a : Theme.muted;
+
+    if root.dot.labelled: Text {
+        x: (parent.width - self.width) / 2;
+        y: parent.height + 4px;
+        text: root.dot.title;
+        font-size: 12px;
+        font-weight: root.dot.kind == "picked" ? 700 : 400;
+        color: Theme.text;
+        stroke: Theme.bg;
+        stroke-width: 3px;
+        stroke-style: outside;
+    }
+    TouchArea {
+        x: -6px;
+        y: -6px;
+        width: parent.width + 12px;
+        height: parent.height + 12px;
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.graph-pick(root.dot.id);
+        }
+    }
+}
+
+component Canvas inherits Rectangle {
+    in-out property <float> zoom: 1;
+    // Length of one unit of the layout's 1000 x 800 box (as the web's SVG viewBox).
+    // The card in the bottom left keeps its place free: the layout goes
+    // into the area above it.
+    property <length> reserve: Shell.graph-has-card ? 176px : 0px;
+    property <length> unit: min(self.width / (1000 / root.zoom), (self.height - root.reserve) / (800 / root.zoom));
+    property <length> ox: (self.width - 1000 * root.unit) / 2;
+    property <length> oy: (self.height - root.reserve - 800 * root.unit) / 2;
+    clip: true;
+
+    Path {
+        x: root.ox;
+        y: root.oy;
+        width: 1000 * root.unit;
+        height: 800 * root.unit;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000;
+        viewbox-height: 800;
+        commands: Shell.graph-edges;
+        stroke: Theme.line;
+        stroke-width: 1.3px;
+    }
+
+    Path {
+        x: root.ox;
+        y: root.oy;
+        width: 1000 * root.unit;
+        height: 800 * root.unit;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 1000;
+        viewbox-height: 800;
+        commands: Shell.graph-strong-edges;
+        stroke: Theme.text;
+        stroke-width: 2.2px;
+    }
+
+    for dot in Shell.graph-dots: Dot {
+        dot: dot;
+        unit: root.unit;
+        ox: root.ox;
+        oy: root.oy;
+    }
+
+    if Shell.graph-empty != "": Text {
+        y: 48px;
+        width: parent.width;
+        text: Shell.graph-empty;
+        color: Theme.muted;
+        horizontal-alignment: center;
+    }
+
+    // .graph-card
+    if Shell.graph-has-card: Rectangle {
+        x: 16px;
+        y: parent.height - self.height - 16px;
+        width: min(256px, parent.width - 80px);
+        height: card.preferred-height;
+        border-radius: 8px;
+        border-width: 1.5px;
+        border-color: Theme.ink;
+        background: Theme.raised;
+        drop-shadow-color: Theme.ink;
+        drop-shadow-blur: 0px;
+        drop-shadow-offset-x: 4px;
+        drop-shadow-offset-y: 4px;
+        card := VerticalLayout {
+            padding-left: 12.8px;
+            padding-right: 12.8px;
+            padding-top: 11.2px;
+            padding-bottom: 11.2px;
+            spacing: 4.8px;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: Shell.graph-card-title;
+                    font-family: Theme.display-font;
+                    font-weight: 700;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+
+                VerticalLayout {
+                    alignment: start;
+                    IconButton {
+                        icon: Icons.x;
+                        label: "Close the card";
+                        size: 14px;
+                        clicked => {
+                            Shell.graph-pick("");
+                        }
+                    }
+                }
+            }
+
+            if Shell.graph-card-preview != "": Text {
+                text: Shell.graph-card-preview;
+                font-size: 12.8px;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+            Text {
+                text: Shell.graph-card-detail;
+                font-size: 12.8px;
+                color: Theme.muted;
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                padding-top: 3.2px;
+                InkButton {
+                    text: "Open";
+                    primary: true;
+                    clicked => {
+                        Shell.select-note(Shell.graph-card-id);
+                    }
+                }
+            }
+        }
+    }
+
+    // .zoom
+    Rectangle {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        width: 33.6px;
+        height: 2 * 33.6px + 1px;
+        border-radius: 6px;
+        border-width: 1.5px;
+        border-color: Theme.ink;
+        background: Theme.raised;
+        drop-shadow-color: Theme.ink;
+        drop-shadow-blur: 0px;
+        drop-shadow-offset-x: 2px;
+        drop-shadow-offset-y: 2px;
+        VerticalLayout {
+            IconButton {
+                width: 33.6px;
+                height: 33.6px;
+                icon: Icons.plus;
+                label: "Zoom in";
+                size: 16px;
+                icon-color: Theme.text;
+                clicked => {
+                    root.zoom = min(3, root.zoom * 1.25);
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.line;
+            }
+
+            IconButton {
+                width: 33.6px;
+                height: 33.6px;
+                icon: Icons.minus;
+                label: "Zoom out";
+                size: 16px;
+                icon-color: Theme.text;
+                clicked => {
+                    root.zoom = max(0.5, root.zoom / 1.25);
+                }
+            }
+        }
+    }
+}
+
+export component GraphPane inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        // header
+        Rectangle {
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 12.8px;
+                padding-bottom: 12.8px;
+                spacing: 9.6px;
+                Text {
+                    text: "Graph";
+                    font-family: Theme.display-font;
+                    font-size: 20px;
+                    font-weight: 800;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 5.6px;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        Chip {
+                            text: "All notes";
+                            pressed: !Shell.graph-only-linked;
+                            clicked => {
+                                Shell.graph-set-only-linked(false);
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Chip {
+                            text: "Only linked";
+                            pressed: Shell.graph-only-linked;
+                            clicked => {
+                                Shell.graph-set-only-linked(true);
+                            }
+                        }
+                    }
+
+                    for tag in Shell.graph-tags: VerticalLayout {
+                        alignment: center;
+                        Chip {
+                            text: "#" + tag;
+                            pressed: Shell.graph-tag == tag;
+                            clicked => {
+                                Shell.graph-set-tag(tag);
+                            }
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.x;
+                        label: "Close the graph";
+                        size: 18px;
+                        clicked => {
+                            Shell.show-notes();
+                        }
+                    }
+                }
+            }
+        }
+
+        Canvas {
+            vertical-stretch: 1;
+        }
+
+        // .status-bar
+        Rectangle {
+            Rectangle {
+                y: 0px;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 5.8px;
+                padding-bottom: 4.8px;
+                spacing: 16px;
+                Text {
+                    text: Shell.graph-status;
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: "Square: has to-dos · Blue: tagged · Grey: neither";
+                    font-size: 12px;
+                    color: Theme.muted;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,342 @@
+// Everything the Rust side shows and everything the user can do: the view
+// state comes in through these properties, input goes out through the
+// callbacks. The components only render this.
+
+export struct NoteItem {
+    id: string,
+    title: string,
+    preview: string,
+    time: string,
+    // At most three, with "#".
+    tags: [string],
+    pinned: bool,
+    todos: int,
+    todos-done: int,
+    files: int,
+    links: int,
+}
+
+export struct TodoPreview {
+    text: string,
+    done: bool,
+}
+
+// A note on the phone's home screen.
+export struct PhoneCard {
+    id: string,
+    title: string,
+    preview: string,
+    meta: string,
+    pinned: bool,
+    todos: [TodoPreview],
+    has-picture: bool,
+    picture: image,
+}
+
+export struct FolderItem {
+    path: string,
+    name: string,
+    depth: int,
+    count: int,
+    has-children: bool,
+    collapsed: bool,
+}
+
+export struct TagItem {
+    name: string,
+    count: int,
+}
+
+// Tags laid out in rows that fit the sidebar (Slint has no wrapping layout).
+export struct TagRow {
+    tags: [TagItem],
+}
+
+export struct TabItem {
+    id: string,
+    title: string,
+}
+
+export struct BlockItem {
+    id: string,
+    kind: string,
+    text: string,
+    done: bool,
+    // "•" for a bullet, "3." for a numbered item, empty otherwise.
+    marker: string,
+    // Attachments: the decrypted picture, or the size, or a problem.
+    has-image: bool,
+    image: image,
+    file-detail: string,
+    file-problem: string,
+}
+
+// An entry of the slash menu or of the link suggestions.
+export struct MenuOption {
+    label: string,
+    hint: string,
+}
+
+export struct PaletteRow {
+    group: string,
+    first-in-group: bool,
+    label: string,
+    detail: string,
+    keys: string,
+    note: bool,
+}
+
+// A note in the graph, in the layout's 1000 x 800 box.
+export struct GraphDot {
+    id: string,
+    title: string,
+    x: float,
+    y: float,
+    radius: float,
+    // "picked", "near", "todo", "tagged" or "plain"
+    kind: string,
+    square: bool,
+    labelled: bool,
+}
+
+export struct OutlineItem {
+    id: string,
+    text: string,
+}
+
+export struct LinkCard {
+    id: string,
+    title: string,
+    detail: string,
+}
+
+export struct LinkTarget {
+    title: string,
+    exists: bool,
+}
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    detail: string,
+    current: bool,
+}
+
+export global Shell {
+    // ----------------------------------------------------------- app
+    // "loading", "failed", "welcome", "kit" or "workspace"
+    in property <string> screen: "loading";
+    in property <bool> busy;
+    in property <string> problem;
+
+    // ------------------------------------------------------- welcome
+    in property <string> default-server;
+    in property <string> default-device;
+    // While joining by pairing: the number to type on the other device.
+    in property <bool> joining;
+    in property <string> join-channel;
+    callback recover(/* server */ string, /* account */ string, /* words */ string, /* device */ string);
+    callback create-account(/* server */ string, /* invite */ string, /* device */ string);
+    callback begin-join(/* link */ string, /* device */ string);
+    callback cancel-join();
+    callback dismiss-problem();
+    // Which welcome tab shows: 0 recovery kit, 1 new account, 2 join.
+    in-out property <int> welcome-tab;
+    // Changes when the account ID field should take `prefill-account`.
+    in property <int> welcome-rev;
+    in property <string> prefill-account;
+    // A message that is not a problem ("you already have notes").
+    in property <string> notice;
+    callback dismiss-notice();
+    // Sign-in at the server's identity provider.
+    // "invite", "oidc" or "either"
+    in property <string> enrollment: "invite";
+    in property <[string]> providers;
+    in property <bool> signing-in;
+    in property <string> signed-in-as;
+    callback server-changed(string);
+    callback sign-in-with(/* server */ string, /* provider */ string);
+    callback cancel-sign-in();
+    // From the listener's thread: the provider's answer, or why there is none.
+    callback sign-in-returned(string);
+    callback sign-in-failed(string);
+
+    // ------------------------------------------------- recovery kit
+    in property <string> kit-server;
+    in property <string> kit-account;
+    in property <string> kit-phrase;
+    callback kit-done();
+
+    // ------------------------------------------------------- sidebar
+    in property <[FolderItem]> folders;
+    in property <[TagRow]> tag-rows;
+    in property <[NoteItem]> pinned-notes;
+    in property <int> all-count;
+    in property <int> pinned-count;
+    // "all", "pinned", "folder" or "tag", and the folder path or tag name.
+    in property <string> filter-kind: "all";
+    in property <string> filter-value;
+    // "note" or "graph"
+    in property <string> view: "note";
+    in property <string> sync-label: "Synced";
+    // "ok", "busy" or "warn"
+    in property <string> sync-tone: "ok";
+    in property <string> sync-problem;
+    callback show-all();
+    callback show-pinned();
+    callback show-graph();
+    // Back from the graph to the notes as they were.
+    callback show-notes();
+    callback show-folder(string);
+    callback toggle-folder(string);
+    callback show-tag(string);
+    callback sync-now();
+
+    // ----------------------------------------------------- note list
+    in property <[NoteItem]> notes;
+    in property <string> list-title: "All notes";
+    // "all", "todos", "files" or "links"
+    in property <string> list-filter: "all";
+    in property <string> empty-text;
+    in property <string> selected-id;
+    in property <string> workspace-problem;
+    // Changes when the search box should take the focus.
+    in-out property <int> search-focus;
+    callback select-note(string);
+    callback new-note();
+    callback search(string);
+    callback set-list-filter(string);
+    callback dismiss-workspace-problem();
+
+    // ------------------------------------------------------ the note
+    in property <[TabItem]> tabs;
+    callback close-tab(string);
+    in property <bool> has-note;
+    // Changes whenever the fields below are replaced (another note, or a
+    // change from another device), so the inputs take the new text.
+    in property <int> note-rev;
+    in property <string> note-title;
+    in property <string> note-folder;
+    in property <[string]> note-tags;
+    in property <bool> note-pinned;
+    in property <bool> note-gone;
+    in property <[BlockItem]> blocks;
+    in property <string> editor-problem;
+    in property <[OutlineItem]> outline;
+    in property <[LinkCard]> backlinks;
+    in property <[LinkTarget]> link-targets;
+    in property <string> word-status;
+    // Where the caret should go: a block id or "title", a byte offset, and
+    // a number that changes with every request.
+    in property <string> focus-target;
+    in property <int> focus-offset;
+    in property <int> focus-seq;
+    callback title-edited(string);
+    // The caret is a byte offset into the text.
+    callback block-edited(/* block */ string, /* text */ string, /* caret */ int);
+    // The slash menu or the link suggestions of the block being typed in.
+    in property <string> menu-kind;
+    in property <string> menu-block;
+    in property <[MenuOption]> menu-options;
+    in property <int> menu-index;
+    // Where the menu goes, in window coordinates (set by the block).
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    callback menu-move(int);
+    // -1 for the highlighted entry.
+    callback menu-pick(int);
+    callback menu-close();
+    callback focus-block(string);
+    in property <bool> can-attach;
+    callback attach();
+    in property <bool> can-save;
+    callback save-attachment(string);
+    callback toggle-done(string);
+    callback set-kind(/* block */ string, /* kind */ string);
+    // Enter: the text after the caret (a byte offset) moves into a new block.
+    callback split-block(/* block */ string, /* offset */ int);
+    // Backspace at the very start of a block.
+    callback merge-block(string);
+    callback add-block-end();
+    callback delete-block(string);
+    callback folder-committed(string);
+    callback add-tag(string);
+    callback remove-tag(string);
+    callback toggle-pin();
+    callback delete-note();
+    callback open-link(string);
+    callback dismiss-editor-problem();
+
+    // ----------------------------------------------------------- phone
+    // The open note replaces the list; back sets this to false.
+    in-out property <bool> phone-note-open;
+    in property <[FolderItem]> phone-folders;
+    in property <int> folder-count;
+    in property <[PhoneCard]> phone-left;
+    in property <[PhoneCard]> phone-right;
+    // The kind of the block with the caret, for the formatting bar.
+    in property <string> focused-kind;
+    callback new-todo-note();
+    callback open-today();
+    callback block-focused(string);
+    // The formatting bar: the focused block becomes this kind (or text).
+    callback format-block(string);
+    // The formatting bar's +: a new block of this kind below.
+    callback insert-block(string);
+
+    // ------------------------------------------------- command palette
+    in property <bool> palette-open;
+    in property <[PaletteRow]> palette-rows;
+    in property <int> palette-index;
+    in-out property <string> palette-query;
+    // Changes when the palette opens, so its field takes the focus.
+    in property <int> palette-rev;
+    callback open-palette();
+    callback close-palette();
+    callback palette-search(string);
+    callback palette-move(int);
+    // -1 for the highlighted entry.
+    callback palette-run(int);
+
+    // ----------------------------------------------------------- graph
+    in property <[GraphDot]> graph-dots;
+    // SVG path commands, in the layout's 1000 x 800 box.
+    in property <string> graph-edges;
+    in property <string> graph-strong-edges;
+    in property <bool> graph-only-linked;
+    in property <string> graph-tag;
+    in property <[string]> graph-tags;
+    in property <string> graph-status;
+    in property <string> graph-empty;
+    in property <bool> graph-has-card;
+    in property <string> graph-card-id;
+    in property <string> graph-card-title;
+    in property <string> graph-card-preview;
+    in property <string> graph-card-detail;
+    callback graph-set-only-linked(bool);
+    callback graph-set-tag(string);
+    callback graph-pick(string);
+
+    // ---------------------------------------------------- add a device
+    // "show", "confirm" or "done"
+    in property <string> pairing-step;
+    in property <string> pairing-link;
+    in property <image> pairing-qr;
+    in property <string> pairing-device;
+    in property <bool> pairing-busy;
+    callback find-new-device(string);
+    callback approve-new-device();
+
+    // ------------------------------------------------------- dialogs
+    // "", "devices", "add-device", "recovery", "sign-out" or "delete-note"
+    in property <string> dialog;
+    in property <[DeviceItem]> devices;
+    in property <bool> devices-loading;
+    in property <string> dialog-problem;
+    in property <bool> kit-revealed;
+    callback open-dialog(string);
+    callback close-dialog();
+    callback reveal-kit();
+    callback revoke-device(string);
+    callback sign-out();
+}

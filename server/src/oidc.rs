@@ -113,7 +113,11 @@ impl OidcProviders {
                 .collect::<Result<Vec<_>, _>>()?;
             providers.insert(
                 config.id.clone(),
-                Provider { config: config.clone(), algorithms, keys: Mutex::new(None) },
+                Provider {
+                    config: config.clone(),
+                    algorithms,
+                    keys: Mutex::new(None),
+                },
             );
         }
         Ok(Self { providers, http })
@@ -127,15 +131,25 @@ impl OidcProviders {
         self.providers.contains_key(provider_id)
     }
 
-    pub async fn verify(&self, provider_id: &str, id_token: &str) -> Result<VerifiedIdentity, OidcError> {
-        let provider = self.providers.get(provider_id).ok_or(OidcError::UnknownProvider)?;
+    pub async fn verify(
+        &self,
+        provider_id: &str,
+        id_token: &str,
+    ) -> Result<VerifiedIdentity, OidcError> {
+        let provider = self
+            .providers
+            .get(provider_id)
+            .ok_or(OidcError::UnknownProvider)?;
         if id_token.len() > MAX_TOKEN_BYTES {
             return Err(OidcError::Rejected("token too large".into()));
         }
         let header = jsonwebtoken::decode_header(id_token)
             .map_err(|e| OidcError::Rejected(format!("bad header: {e}")))?;
         if !provider.algorithms.contains(&header.alg) {
-            return Err(OidcError::Rejected(format!("algorithm {:?} not allowed", header.alg)));
+            return Err(OidcError::Rejected(format!(
+                "algorithm {:?} not allowed",
+                header.alg
+            )));
         }
         let key = self.find_key(provider, header.kid.as_deref()).await?;
 
@@ -169,30 +183,46 @@ impl OidcProviders {
             Some(iat)
                 if now - iat <= MAX_TOKEN_AGE_SECS + CLOCK_LEEWAY_SECS as i64
                     && iat - now <= CLOCK_LEEWAY_SECS as i64 => {}
-            _ => return Err(OidcError::Rejected("iat missing, too old or in the future".into())),
+            _ => {
+                return Err(OidcError::Rejected(
+                    "iat missing, too old or in the future".into(),
+                ))
+            }
         }
         if let Some(required) = &provider.config.required_claim {
             let present = match claims.other.get(&required.name) {
                 Some(serde_json::Value::String(s)) => s == &required.value,
-                Some(serde_json::Value::Array(items)) => {
-                    items.iter().any(|v| v.as_str() == Some(required.value.as_str()))
-                }
+                Some(serde_json::Value::Array(items)) => items
+                    .iter()
+                    .any(|v| v.as_str() == Some(required.value.as_str())),
                 _ => false,
             };
             if !present {
-                return Err(OidcError::Rejected(format!("required claim {} not satisfied", required.name)));
+                return Err(OidcError::Rejected(format!(
+                    "required claim {} not satisfied",
+                    required.name
+                )));
             }
         }
         let nonce = claims
             .nonce
             .filter(|n| !n.is_empty())
             .ok_or_else(|| OidcError::Rejected("nonce missing".into()))?;
-        Ok(VerifiedIdentity { subject: claims.sub, nonce })
+        Ok(VerifiedIdentity {
+            subject: claims.sub,
+            nonce,
+        })
     }
 
-    async fn find_key(&self, provider: &Provider, kid: Option<&str>) -> Result<DecodingKey, OidcError> {
+    async fn find_key(
+        &self,
+        provider: &Provider,
+        kid: Option<&str>,
+    ) -> Result<DecodingKey, OidcError> {
         let mut cache = provider.keys.lock().await;
-        let stale = cache.as_ref().is_none_or(|c| c.fetched.elapsed() > KEYS_TTL);
+        let stale = cache
+            .as_ref()
+            .is_none_or(|c| c.fetched.elapsed() > KEYS_TTL);
         if stale {
             *cache = Some(self.fetch_keys(provider).await?);
         }
@@ -200,7 +230,10 @@ impl OidcProviders {
             return key;
         }
         // Unknown key id: the provider may have rotated keys. Refetch, but not too often.
-        if cache.as_ref().is_some_and(|c| c.fetched.elapsed() > KEYS_MIN_REFETCH) {
+        if cache
+            .as_ref()
+            .is_some_and(|c| c.fetched.elapsed() > KEYS_MIN_REFETCH)
+        {
             *cache = Some(self.fetch_keys(provider).await?);
             if let Some(key) = select_key(&cache.as_ref().expect("cache filled").keys, kid) {
                 return key;
@@ -211,23 +244,40 @@ impl OidcProviders {
 
     async fn fetch_keys(&self, provider: &Provider) -> Result<CachedKeys, OidcError> {
         let config = &provider.config;
-        let url = format!("{}/.well-known/openid-configuration", config.issuer.trim_end_matches('/'));
+        let url = format!(
+            "{}/.well-known/openid-configuration",
+            config.issuer.trim_end_matches('/')
+        );
         let discovery: Discovery = self.get_json(&url, config.allow_insecure_http).await?;
         if discovery.issuer != config.issuer {
-            return Err(OidcError::Provider("discovery document names a different issuer".into()));
+            return Err(OidcError::Provider(
+                "discovery document names a different issuer".into(),
+            ));
         }
-        let keys: JwkSet = self.get_json(&discovery.jwks_uri, config.allow_insecure_http).await?;
-        Ok(CachedKeys { keys, fetched: Instant::now() })
+        let keys: JwkSet = self
+            .get_json(&discovery.jwks_uri, config.allow_insecure_http)
+            .await?;
+        Ok(CachedKeys {
+            keys,
+            fetched: Instant::now(),
+        })
     }
 
-    async fn get_json<T: serde::de::DeserializeOwned>(&self, url: &str, allow_http: bool) -> Result<T, OidcError> {
+    async fn get_json<T: serde::de::DeserializeOwned>(
+        &self,
+        url: &str,
+        allow_http: bool,
+    ) -> Result<T, OidcError> {
         if !(url.starts_with("https://") || (allow_http && url.starts_with("http://"))) {
             return Err(OidcError::Provider(format!("refusing non-https URL {url}")));
         }
         let fail = |e: reqwest::Error| OidcError::Provider(format!("{url}: {e}"));
         let mut response = self.http.get(url).send().await.map_err(fail)?;
         if !response.status().is_success() {
-            return Err(OidcError::Provider(format!("{url}: status {}", response.status())));
+            return Err(OidcError::Provider(format!(
+                "{url}: status {}",
+                response.status()
+            )));
         }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(fail)? {

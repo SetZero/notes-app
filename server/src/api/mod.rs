@@ -43,7 +43,13 @@ fn client_ip(parts: &Parts, state: &AppState) -> Result<IpAddr, ApiError> {
         .ok_or_else(|| ApiError::internal("peer address missing"))?;
     // Only a configured reverse proxy may tell us who the client is. The proxy
     // appends the address it saw, so the last entry is the one it vouches for.
-    if state.config.server.trusted_proxies.iter().any(|net| net.contains(peer)) {
+    if state
+        .config
+        .server
+        .trusted_proxies
+        .iter()
+        .any(|net| net.contains(peer))
+    {
         let forwarded = parts
             .headers
             .get("x-forwarded-for")
@@ -84,7 +90,12 @@ impl FromRequestParts<AppState> for Device {
         let ip = client_ip(parts, state)?;
         let device = match bearer_token(parts) {
             // Only the hash is stored, so a database leak does not leak tokens.
-            Some(token) => state.store.find_device_by_token_hash(&util::sha256(&token)).await?,
+            Some(token) => {
+                state
+                    .store
+                    .find_device_by_token_hash(&util::sha256(&token))
+                    .await?
+            }
             None => None,
         };
         match device {
@@ -109,7 +120,9 @@ pub fn new_token() -> (String, Vec<u8>) {
 pub fn validate_device_name(name: &str) -> Result<(), ApiError> {
     let chars = name.chars().count();
     if chars == 0 || chars > 64 || name.chars().any(char::is_control) {
-        return Err(ApiError::validation("device_name must have 1 to 64 printable characters"));
+        return Err(ApiError::validation(
+            "device_name must have 1 to 64 printable characters",
+        ));
     }
     Ok(())
 }
@@ -120,7 +133,8 @@ pub fn decode_field(name: &str, value: &str, min: usize, max: usize) -> Result<V
     if value.len() > max.div_ceil(3) * 4 {
         return Err(ApiError::validation(format!("{name} is too long")));
     }
-    let bytes = util::b64_decode(value).ok_or_else(|| ApiError::validation(format!("{name} is not valid base64")))?;
+    let bytes = util::b64_decode(value)
+        .ok_or_else(|| ApiError::validation(format!("{name} is not valid base64")))?;
     if bytes.len() < min || bytes.len() > max {
         return Err(ApiError::validation(format!("{name} has the wrong length")));
     }
@@ -135,7 +149,9 @@ async fn request_id(request: Request, next: Next) -> Response {
     let id = util::new_uuid();
     let mut response = REQUEST_ID.scope(id.clone(), next.run(request)).await;
     if let Ok(value) = HeaderValue::from_str(&id) {
-        response.headers_mut().insert(HeaderName::from_static("x-request-id"), value);
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static("x-request-id"), value);
     }
     response
 }
@@ -144,7 +160,10 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-async fn meta(State(state): State<AppState>, ClientIp(ip): ClientIp) -> Result<Json<serde_json::Value>, ApiError> {
+async fn meta(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+) -> Result<Json<serde_json::Value>, ApiError> {
     state.limiter.check(Class::Public, &ip.to_string())?;
     let limits = &state.config.limits;
     let providers: Vec<_> = state
@@ -207,7 +226,8 @@ fn origin_of(issuer: &str) -> Option<String> {
     let (scheme, rest) = issuer.split_once("://")?;
     let authority = rest.split('/').next()?;
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']');
-    let valid = matches!(scheme, "https" | "http") && !authority.is_empty() && authority.chars().all(plain);
+    let valid =
+        matches!(scheme, "https" | "http") && !authority.is_empty() && authority.chars().all(plain);
     valid.then(|| format!("{scheme}://{authority}"))
 }
 
@@ -216,7 +236,8 @@ const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 
 /// The built web app from `dir`, mounted by the caller at `/app`.
 fn web_app(dir: &std::path::Path, identity_providers: &[String]) -> Router {
-    let csp = HeaderValue::from_str(&web_app_csp(identity_providers)).expect("origins are plain ASCII");
+    let csp =
+        HeaderValue::from_str(&web_app_csp(identity_providers)).expect("origins are plain ASCII");
     // The page uses relative URLs, which resolve correctly only below "/app/".
     async fn add_slash(OriginalUri(uri): OriginalUri, request: Request, next: Next) -> Response {
         if uri.path() == "/app" {
@@ -233,7 +254,10 @@ fn web_app(dir: &std::path::Path, identity_providers: &[String]) -> Router {
         // Always ask the server whether a file changed, so that a fixed
         // version of the app is in use right after it is deployed.
         .layer(overriding(header::CACHE_CONTROL, "no-cache"))
-        .layer(SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, csp))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            csp,
+        ))
         .layer(overriding(
             HeaderName::from_static("cross-origin-opener-policy"),
             "same-origin",
@@ -253,7 +277,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/meta", get(meta))
         .route("/v1/auth/oidc/nonce", post(accounts::oidc_nonce))
         .route("/v1/accounts", post(accounts::create_account))
-        .route("/v1/accounts/{account_id}/recover", post(accounts::recover_account))
+        .route(
+            "/v1/accounts/{account_id}/recover",
+            post(accounts::recover_account),
+        )
         .route("/v1/devices", get(accounts::list_devices))
         .route("/v1/devices/{device_id}", delete(accounts::revoke_device))
         .route("/v1/pairings", post(pairing::create))
@@ -262,16 +289,24 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/pairings/{pairing_id}/approve", post(pairing::approve))
         .route("/v1/changes", get(sync::pull).post(sync::push))
         .layer(DefaultBodyLimit::max(state.config.limits.max_request_bytes))
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(30)));
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ));
 
     // Attachments are streamed with their own size limit and a longer timeout.
     let blob_api = Router::new()
         .route(
             "/v1/blobs/{hash}",
-            get(sync::get_blob).head(sync::head_blob).put(sync::put_blob),
+            get(sync::get_blob)
+                .head(sync::head_blob)
+                .put(sync::put_blob),
         )
         .layer(DefaultBodyLimit::disable())
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(600)));
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(600),
+        ));
 
     // The event stream stays open, so it has no request timeout.
     let events_api = Router::new().route("/v1/events", get(sync::events));
@@ -282,7 +317,11 @@ pub fn router(state: AppState) -> Router {
         .merge(blob_api)
         .merge(events_api);
 
-    let mut identity_providers: Vec<String> = state.oidc.configs().filter_map(|p| origin_of(&p.issuer)).collect();
+    let mut identity_providers: Vec<String> = state
+        .oidc
+        .configs()
+        .filter_map(|p| origin_of(&p.issuer))
+        .collect();
     identity_providers.sort();
     identity_providers.dedup();
     app = match &state.config.server.static_dir {
@@ -320,7 +359,8 @@ pub fn router(state: AppState) -> Router {
             HeaderValue::from_static("max-age=31536000"),
         ));
     }
-    app.layer(axum::middleware::from_fn(request_id)).with_state(state)
+    app.layer(axum::middleware::from_fn(request_id))
+        .with_state(state)
 }
 
 #[cfg(test)]
@@ -329,11 +369,28 @@ mod tests {
 
     #[test]
     fn origin_of_an_issuer() {
-        assert_eq!(origin_of("https://id.example/realms/main").as_deref(), Some("https://id.example"));
-        assert_eq!(origin_of("http://127.0.0.1:8080").as_deref(), Some("http://127.0.0.1:8080"));
-        assert_eq!(origin_of("https://[::1]:8443/x").as_deref(), Some("https://[::1]:8443"));
+        assert_eq!(
+            origin_of("https://id.example/realms/main").as_deref(),
+            Some("https://id.example")
+        );
+        assert_eq!(
+            origin_of("http://127.0.0.1:8080").as_deref(),
+            Some("http://127.0.0.1:8080")
+        );
+        assert_eq!(
+            origin_of("https://[::1]:8443/x").as_deref(),
+            Some("https://[::1]:8443")
+        );
         // Nothing that could add a source or a directive to the policy.
-        for bad in ["https://id.example; script-src *", "https://a b/", "https://*/", "ftp://id.example", "id.example", "https:///x", "https://user@id.example/"] {
+        for bad in [
+            "https://id.example; script-src *",
+            "https://a b/",
+            "https://*/",
+            "ftp://id.example",
+            "id.example",
+            "https:///x",
+            "https://user@id.example/",
+        ] {
             assert_eq!(origin_of(bad), None, "{bad}");
         }
     }

@@ -1,6 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import "./workspace.css";
+// Sets day or night on the page before anything renders.
+import "./viewmodels/ThemeViewModel";
 import { AppViewModel } from "./viewmodels/AppViewModel";
 import { App } from "./views/App";
 

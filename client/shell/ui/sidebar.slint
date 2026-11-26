@@ -1,0 +1,497 @@
+// The sidebar (client/web/src/views/Sidebar.tsx): banner header with the
+// brand, sync pill and menu; the jump field; views, pinned notes, folders
+// and tags; the footer with the theme switch.
+
+import { Theme, Icons, Layout } from "theme.slint";
+import { Shell, FolderItem, TagItem, NoteItem } from "shell.slint";
+import { Icon, IconButton, Brand, Kbd, TagChip, SectionLabel, MenuItem, MenuBox, InkScroll } from "controls.slint";
+
+// The selected-entry treatment of the web app: raised, a 1.5px ink ring
+// and a 4px vermilion bar on the left.
+export component Selection inherits Rectangle {
+    in property <bool> shown;
+    visible: root.shown;
+    Rectangle {
+        x: -1.5px;
+        y: -1.5px;
+        width: parent.width + 3px;
+        height: parent.height + 3px;
+        border-radius: 7.5px;
+        border-width: 1.5px;
+        border-color: Theme.ink;
+    }
+
+    Rectangle {
+        x: 0px;
+        width: 4px;
+        border-top-left-radius: 6px;
+        border-bottom-left-radius: 6px;
+        background: Theme.accent;
+    }
+}
+
+// .side-list button
+component SideButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <color> icon-color: Theme.text;
+    in property <int> count: -1;
+    in property <bool> active;
+    in property <bool> display;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    border-radius: 6px;
+    background: root.active ? Theme.raised : touch.has-hover ? Theme.raised.transparentize(0.4) : transparent;
+    Selection {
+        shown: root.active;
+    }
+
+    HorizontalLayout {
+        padding-left: 9.6px;
+        padding-right: 9.6px;
+        padding-top: 5.6px;
+        padding-bottom: 5.6px;
+        spacing: 8.8px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            Icon {
+                source: root.icon;
+                color: root.icon-color;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: root.display ? 14.7px : 14.7px;
+            font-family: root.display ? Theme.display-font : "";
+            font-weight: root.active || root.display ? (root.display ? 700 : 600) : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        if root.count >= 0: Text {
+            text: root.count;
+            color: Theme.muted;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Pill inherits Rectangle {
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Shell.sync-tone == "warn" ? Theme.danger : Theme.line;
+    background: Theme.raised.transparentize(0.15);
+    accessible-role: button;
+    accessible-label: "Sync status: " + Shell.sync-label;
+    accessible-action-default => {
+        Shell.sync-now();
+    }
+    HorizontalLayout {
+        padding-left: 8.8px;
+        padding-right: 8.8px;
+        padding-top: 1.6px;
+        padding-bottom: 1.6px;
+        Text {
+            text: Shell.sync-label;
+            font-size: 12px;
+            color: Shell.sync-tone == "ok" ? Theme.accent-2 : Shell.sync-tone == "warn" ? Theme.danger : Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.sync-now();
+        }
+    }
+}
+
+// The menu button on the banner: a solid chip, so the dots stay readable.
+export component MenuChip inherits Rectangle {
+    // On the phone: a bare 44px button, as in the mockup.
+    in property <bool> plain;
+    width: 30.4px;
+    height: 30.4px;
+    border-radius: 6px;
+    border-width: root.plain ? 0px : 1px;
+    border-color: touch.has-hover ? Theme.ink : Theme.line;
+    background: root.plain ? transparent : Theme.raised;
+    drop-shadow-color: touch.has-hover && !root.plain ? Theme.ink : transparent;
+    drop-shadow-blur: 0px;
+    drop-shadow-offset-x: 2px;
+    drop-shadow-offset-y: 2px;
+    accessible-role: button;
+    accessible-label: "Menu";
+    accessible-action-default => {
+        menu.show();
+    }
+    Icon {
+        source: Icons.dots;
+        color: Theme.text;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            menu.show();
+        }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 190px;
+        y: root.height + 6px;
+        width: 190px;
+        MenuBox {
+            VerticalLayout {
+                padding: 4.8px;
+                MenuItem {
+                    text: "Devices";
+                    icon: Icons.devices;
+                    clicked => {
+                        menu.close();
+                        Shell.open-dialog("devices");
+                    }
+                }
+
+                MenuItem {
+                    text: "Add a device";
+                    icon: Icons.qrcode;
+                    clicked => {
+                        menu.close();
+                        Shell.open-dialog("add-device");
+                    }
+                }
+
+                MenuItem {
+                    text: "Recovery kit";
+                    icon: Icons.key;
+                    clicked => {
+                        menu.close();
+                        Shell.open-dialog("recovery");
+                    }
+                }
+
+                MenuItem {
+                    text: "Sign out";
+                    icon: Icons.logout;
+                    clicked => {
+                        menu.close();
+                        Shell.open-dialog("sign-out");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The header: banner art fading into the panel colour.
+component Banner inherits Rectangle {
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Theme.banner;
+        image-fit: cover;
+    }
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.panel.transparentize(1) 35%, Theme.panel 100%);
+    }
+
+    HorizontalLayout {
+        padding-left: 14.4px;
+        padding-right: 14.4px;
+        padding-top: 67.2px;
+        padding-bottom: 11.2px;
+        spacing: 9.6px;
+        Brand {
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Pill { }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            MenuChip { }
+        }
+    }
+}
+
+component JumpButton inherits Rectangle {
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.muted : Theme.line;
+    background: Theme.raised;
+    accessible-role: button;
+    accessible-label: "Search or jump to";
+    accessible-action-default => {
+        Shell.open-palette();
+    }
+    HorizontalLayout {
+        padding-left: 9.6px;
+        padding-right: 9.6px;
+        padding-top: 7.2px;
+        padding-bottom: 7.2px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: Icons.search;
+                color: Theme.muted;
+            }
+        }
+
+        Text {
+            text: "Search or jump to…";
+            color: Theme.muted;
+            overflow: elide;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+
+        // No keyboard shortcut to show on a touch screen.
+        if !Layout.phone: VerticalLayout {
+            alignment: center;
+            Kbd {
+                text: "Ctrl K";
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Shell.open-palette();
+        }
+    }
+}
+
+component Label inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: 17.6px;
+    padding-right: 17.6px;
+    padding-top: 17.6px;
+    padding-bottom: 5.6px;
+    SectionLabel {
+        text: root.text;
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    background: Theme.panel;
+    VerticalLayout {
+        Banner { }
+
+        Rectangle {
+            height: 6.4px;
+        }
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 3.2px;
+            padding-bottom: 6.4px;
+            JumpButton { }
+        }
+
+        scroll := InkScroll {
+            vertical-stretch: 1;
+            content-height: column.preferred-height;
+            column := VerticalLayout {
+                width: scroll.visible-width;
+                padding-bottom: 12px;
+                alignment: start;
+                VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    spacing: 1px;
+                    SideButton {
+                        text: "All notes";
+                        icon: Icons.file-text;
+                        has-icon: true;
+                        count: Shell.all-count;
+                        active: Shell.view == "note" && Shell.filter-kind == "all";
+                        clicked => {
+                            Shell.show-all();
+                        }
+                    }
+
+                    SideButton {
+                        text: "Pinned";
+                        icon: Icons.pin-filled;
+                        has-icon: true;
+                        icon-color: Theme.accent;
+                        count: Shell.pinned-count;
+                        active: Shell.view == "note" && Shell.filter-kind == "pinned";
+                        clicked => {
+                            Shell.show-pinned();
+                        }
+                    }
+
+                    SideButton {
+                        text: "Graph";
+                        icon: Icons.graph;
+                        has-icon: true;
+                        active: Shell.view == "graph";
+                        clicked => {
+                            Shell.show-graph();
+                        }
+                    }
+                }
+
+                if Shell.pinned-notes.length > 0: VerticalLayout {
+                    Label {
+                        text: "PINNED";
+                    }
+
+                    VerticalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+                        spacing: 1px;
+                        for note in Shell.pinned-notes: SideButton {
+                            text: note.title == "" ? "Untitled" : note.title;
+                            icon: Icons.pin-filled;
+                            has-icon: true;
+                            icon-color: Theme.accent;
+                            display: true;
+                            active: note.id == Shell.selected-id && Shell.view == "note";
+                            clicked => {
+                                Shell.select-note(note.id);
+                            }
+                        }
+                    }
+                }
+
+                if Shell.folders.length > 0: VerticalLayout {
+                    Label {
+                        text: "FOLDERS";
+                    }
+
+                    VerticalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 3px;
+                        padding-bottom: 3px;
+                        spacing: 1px;
+                        for folder in Shell.folders: HorizontalLayout {
+                            padding-left: folder.depth * 17.6px;
+                            if !folder.has-children: Rectangle {
+                                width: 22.4px;
+                            }
+                            if folder.has-children: Rectangle {
+                                width: 22.4px;
+                                accessible-role: button;
+                                accessible-label: folder.collapsed ? "Show folders in " + folder.name : "Hide folders in " + folder.name;
+                                accessible-action-default => {
+                                    Shell.toggle-folder(folder.path);
+                                }
+                                Icon {
+                                    source: folder.collapsed ? Icons.chevron-right : Icons.chevron-down;
+                                    color: Theme.muted;
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        Shell.toggle-folder(folder.path);
+                                    }
+                                }
+                            }
+                            SideButton {
+                                horizontal-stretch: 1;
+                                text: folder.name;
+                                count: folder.count;
+                                active: Shell.view == "note" && Shell.filter-kind == "folder" && Shell.filter-value == folder.path;
+                                clicked => {
+                                    Shell.show-folder(folder.path);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if Shell.tag-rows.length > 0: VerticalLayout {
+                    Label {
+                        text: "TAGS";
+                    }
+
+                    VerticalLayout {
+                        padding-left: 17.6px;
+                        padding-right: 17.6px;
+                        spacing: 5.6px;
+                        for row in Shell.tag-rows: HorizontalLayout {
+                            spacing: 5.6px;
+                            alignment: start;
+                            for tag in row.tags: TagChip {
+                                text: "#" + tag.name;
+                                on: Shell.view == "note" && Shell.filter-kind == "tag" && Shell.filter-value == tag.name;
+                                clicked => {
+                                    Shell.show-tag(tag.name);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        HorizontalLayout {
+            padding-left: 17.6px;
+            padding-right: 9.6px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 7.2px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.lock;
+                    color: Theme.muted;
+                }
+            }
+
+            Text {
+                text: "End-to-end encrypted";
+                color: Theme.muted;
+                font-size: 12.5px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            IconButton {
+                icon: Theme.night ? Icons.sun : Icons.moon;
+                label: Theme.night ? "Switch to the day theme" : "Switch to the night theme";
+                clicked => {
+                    Theme.night = !Theme.night;
+                }
+            }
+        }
+    }
+}

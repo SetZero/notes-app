@@ -203,22 +203,3 @@ export function Attachment({ editor, block, media, draft, onDraft }: Props) {
     </figure>
   );
 }
-
-/** The controls beside an attachment that is not a picture: only its caption. */
-export function AttachmentTools({ editor, block, media }: { editor: EditorViewModel; block: Block; media: Media | undefined }) {
-  // A plain file has nothing but its name to show.
-  if (!media || media.kind === "file") return null;
-  const hidden = block.attrs.caption === "hidden";
-  const label = hidden ? "Show the file name below" : "Hide the file name below";
-  return (
-    <button
-      className="icon"
-      aria-pressed={!hidden}
-      aria-label={label}
-      title={label}
-      onClick={() => editor.setDisplay(block.block_id, { caption: hidden ? "" : "hidden" })}
-    >
-      {hidden ? <IconTagOff {...ICON} /> : <IconTag {...ICON} />}
-    </button>
-  );
-}

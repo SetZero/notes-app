@@ -1,0 +1,131 @@
+//! The Slint shell of the notes app: the window (`ui/*.slint`) and the view
+//! logic that drives the shared core for it.
+//!
+//! The same shell runs on the desktop, on Android and on the embedded
+//! device. Nothing here names a platform: an app builds its platform (the
+//! HAL adapter) and hands it to [`run`]. Layer rules (design/architecture):
+//! the shell calls only the core; the core reaches the outside world only
+//! through the platform.
+#![deny(unsafe_code)]
+
+mod app;
+mod art;
+mod editor;
+mod explain;
+mod graph;
+mod loopback;
+mod model;
+mod palette;
+mod sync;
+mod tasks;
+#[cfg(test)]
+mod tests;
+mod workspace;
+
+#[allow(clippy::all)]
+mod ui {
+    slint::include_modules!();
+}
+
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+
+use notes_core::hal::Platform;
+use slint::ComponentHandle;
+
+/// What the app that builds the shell knows better than the shell.
+pub struct ShellOptions {
+    /// Prefilled on the welcome screen.
+    pub server_url: String,
+    /// Prefilled as the name of this device.
+    pub device_name: String,
+    /// A monospaced font installed on this system, for code blocks and the
+    /// recovery words. (The serif for headings is built in.)
+    pub mono_font: String,
+    /// The local time zone's offset from UTC in minutes, for the times in
+    /// the note list.
+    pub utc_offset_minutes: i32,
+    /// Opens a page in the system's browser: the identity provider's login
+    /// page for a sign-in.
+    pub open_url: UrlOpener,
+}
+
+/// Opens a page in the system's browser, or says why it could not.
+pub type UrlOpener = Box<dyn Fn(&str) -> Result<(), String>>;
+
+/// A file the user picked, read into memory.
+pub struct PickedFile {
+    pub name: String,
+    pub data: Vec<u8>,
+}
+
+/// Lets the user pick files; resolves to none when they cancel. Runs on the
+/// UI thread's executor, so the future must not need another runtime.
+pub type FilePicker = Rc<dyn Fn() -> Pin<Box<dyn Future<Output = Vec<PickedFile>>>>>;
+
+/// What a platform can offer beyond the core's ports, each optional; the
+/// shell leaves out what is missing.
+#[derive(Default)]
+pub struct ShellExtras {
+    /// Picks files to attach. Without it the attach button is off.
+    pub pick_files: Option<FilePicker>,
+    /// Saves a copy of an attachment where the user chooses. Without it the
+    /// block menu offers no "Save a copy".
+    pub save_file: Option<FileSaver>,
+}
+
+/// Asks where to save `name` and writes `data` there. `Ok(false)` when the
+/// user cancelled.
+pub type FileSaver =
+    Rc<dyn Fn(String, Vec<u8>) -> Pin<Box<dyn Future<Output = Result<bool, String>>>>>;
+
+/// Shows the window and runs until it is closed. The core's futures run on
+/// Slint's event loop, on this thread.
+pub fn run<P: Platform + 'static>(
+    platform: P,
+    options: ShellOptions,
+) -> Result<(), slint::PlatformError> {
+    run_with(platform, options, ShellExtras::default())
+}
+
+/// [`run`] with what the platform offers beyond the core's ports.
+pub fn run_with<P: Platform + 'static>(
+    platform: P,
+    options: ShellOptions,
+    extras: ShellExtras,
+) -> Result<(), slint::PlatformError> {
+    let window = ui::AppWindow::new()?;
+
+    let art = art::load();
+    let theme = window.global::<ui::Theme>();
+    theme.set_banner_day(art.banner_day);
+    theme.set_banner_night(art.banner_night);
+    theme.set_icon(art.icon);
+    theme.set_seal(art.seal);
+    theme.set_empty_art(art.empty);
+    theme.set_mono_font(options.mono_font.into());
+    art::icons().install(&window.global::<ui::Icons>());
+
+    let shell = window.global::<ui::Shell>();
+    shell.set_default_server(options.server_url.into());
+    shell.set_default_device(options.device_name.into());
+
+    let open_url: app::OpenUrl = Rc::from(options.open_url);
+    let app = app::App::new(
+        &window,
+        options.utc_offset_minutes,
+        Rc::new(extras),
+        Some(open_url),
+    );
+    app.start(platform);
+    window.run()
+}
+
+/// Milliseconds since 1970, for "5 min ago".
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}

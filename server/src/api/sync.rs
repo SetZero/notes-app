@@ -61,10 +61,19 @@ pub async fn pull(
     if limit == 0 {
         return Err(ApiError::validation("limit must be at least 1"));
     }
-    let max_bytes = query.max_bytes.unwrap_or(DEFAULT_PULL_BYTES).clamp(1, MAX_PULL_BYTES);
+    let max_bytes = query
+        .max_bytes
+        .unwrap_or(DEFAULT_PULL_BYTES)
+        .clamp(1, MAX_PULL_BYTES);
     let slice = state
         .store
-        .changes_since(&ctx, query.since, limit.min(max_batch), max_bytes, util::now_ms())
+        .changes_since(
+            &ctx,
+            query.since,
+            limit.min(max_batch),
+            max_bytes,
+            util::now_ms(),
+        )
         .await?
         .ok_or_else(ApiError::cursor_expired)?;
     let changes: Vec<_> = slice
@@ -122,11 +131,18 @@ pub async fn push(
         let note_id = parse_uuid("note_id", &upload.note_id)?;
         let nonce = decode_field("nonce", &upload.nonce, 12, 12)?;
         // The request body is already capped, so decoding up to that size is safe.
-        let ciphertext = decode_field("ciphertext", &upload.ciphertext, GCM_TAG_BYTES, limits.max_request_bytes)?;
+        let ciphertext = decode_field(
+            "ciphertext",
+            &upload.ciphertext,
+            GCM_TAG_BYTES,
+            limits.max_request_bytes,
+        )?;
         let reason = match version_time_ms(&upload.version) {
             None => Some("invalid_version"),
             Some(t) if t > latest_allowed => Some("clock_skew"),
-            Some(_) if ciphertext.len() > limits.max_block_ciphertext_bytes => Some("ciphertext_too_large"),
+            Some(_) if ciphertext.len() > limits.max_block_ciphertext_bytes => {
+                Some("ciphertext_too_large")
+            }
             Some(_) => None,
         };
         rejected.push(reason);
@@ -170,14 +186,18 @@ pub async fn push(
     if any_accepted {
         state.events.publish(&ctx.account_id, cursor);
     }
-    Ok(Json(serde_json::json!({ "results": results, "cursor": cursor })))
+    Ok(Json(
+        serde_json::json!({ "results": results, "cursor": cursor }),
+    ))
 }
 
 fn validate_hash(hash: &str) -> Result<(), ApiError> {
     if util::is_lower_hex(hash, 64) {
         Ok(())
     } else {
-        Err(ApiError::validation("hash must be 64 lower-case hex characters"))
+        Err(ApiError::validation(
+            "hash must be 64 lower-case hex characters",
+        ))
     }
 }
 
@@ -193,14 +213,20 @@ pub async fn head_blob(
         .await?
         .ok_or_else(ApiError::not_found)?;
     let mut response = Response::new(Body::empty());
-    response.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, HeaderValue::from(size));
     Ok(response)
 }
 
 /// Parses `bytes=N-`. Other range forms are ignored and the whole blob is sent.
 fn range_start(headers: &HeaderMap) -> Option<u64> {
     let value = headers.get(header::RANGE)?.to_str().ok()?;
-    value.strip_prefix("bytes=")?.strip_suffix('-')?.parse().ok()
+    value
+        .strip_prefix("bytes=")?
+        .strip_suffix('-')?
+        .parse()
+        .ok()
 }
 
 pub async fn get_blob(
@@ -221,25 +247,30 @@ pub async fn get_blob(
     let mut response = match start {
         Some(start) => {
             file.seek(std::io::SeekFrom::Start(start)).await?;
-            let mut r = Response::new(Body::from_stream(ReaderStream::new(file.take(size - start))));
+            let mut r = Response::new(Body::from_stream(ReaderStream::new(
+                file.take(size - start),
+            )));
             *r.status_mut() = StatusCode::PARTIAL_CONTENT;
             let range = format!("bytes {start}-{}/{size}", size - 1);
             r.headers_mut().insert(
                 header::CONTENT_RANGE,
                 HeaderValue::from_str(&range).map_err(ApiError::internal)?,
             );
-            r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(size - start));
+            r.headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(size - start));
             r
         }
         None => {
             let mut r = Response::new(Body::from_stream(ReaderStream::new(file.take(size))));
-            r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(size));
+            r.headers_mut()
+                .insert(header::CONTENT_LENGTH, HeaderValue::from(size));
             r
         }
     };
-    response
-        .headers_mut()
-        .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
     Ok(response)
 }
 
@@ -251,7 +282,12 @@ pub async fn put_blob(
     body: Body,
 ) -> Result<StatusCode, ApiError> {
     validate_hash(&hash)?;
-    if state.store.blob_size(&ctx.account_id, &hash).await?.is_some() {
+    if state
+        .store
+        .blob_size(&ctx.account_id, &hash)
+        .await?
+        .is_some()
+    {
         return Ok(StatusCode::OK);
     }
     let limits = &state.config.limits;
@@ -269,9 +305,16 @@ pub async fn put_blob(
         return Err(ApiError::blob_too_large().detail("account storage quota reached"));
     }
     let max = limits.max_blob_bytes.min(remaining);
-    match state.blobs.put(&ctx.account_id, &hash, body.into_data_stream(), max).await? {
+    match state
+        .blobs
+        .put(&ctx.account_id, &hash, body.into_data_stream(), max)
+        .await?
+    {
         PutOutcome::Stored(size) => {
-            state.store.insert_blob(&ctx.account_id, &hash, size as i64, util::now_ms()).await?;
+            state
+                .store
+                .insert_blob(&ctx.account_id, &hash, size as i64, util::now_ms())
+                .await?;
             Ok(StatusCode::CREATED)
         }
         PutOutcome::TooLarge => Err(ApiError::blob_too_large()),
@@ -286,7 +329,11 @@ pub async fn events(
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
     let receiver = state.events.subscribe(&ctx.account_id)?;
     let stream = WatchStream::from_changes(receiver)
-        .map(|cursor| Ok(Event::default().event("changed").data(format!("{{\"cursor\":{cursor}}}"))))
+        .map(|cursor| {
+            Ok(Event::default()
+                .event("changed")
+                .data(format!("{{\"cursor\":{cursor}}}")))
+        })
         .take_until(tokio::time::sleep(MAX_EVENT_STREAM));
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(25))))
 }

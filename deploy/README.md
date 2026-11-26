@@ -42,7 +42,13 @@ Traefik at **https://notes.magical.rocks**.
 - **Sign-in with Keycloak**: create a public client (standard flow, PKCE) in a
   realm on keycloak.magical.rocks, fill in the `[[oidc]]` block in
   [`k8s/config.yaml`](k8s/config.yaml), set `mode = "either"` and run
-  `deploy/install.sh`.
+  `deploy/install.sh`. [`keycloak/notes-app-client.json`](keycloak/notes-app-client.json)
+  is the client to import. Besides the web app's address it allows
+  `http://127.0.0.1/*`: the desktop and Android apps open the login page in
+  the system browser and receive the answer on a loopback address with a
+  random port (RFC 8252, section 7.3; Keycloak ignores the port for loopback
+  addresses). After changing the file, update the client in Keycloak
+  (Clients → notes-app → Valid redirect URIs, or re-import it).
 - **Logs**: `kubectl -n notes logs deploy/notes-syncd`
 
 ## What to check after the first install

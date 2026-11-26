@@ -8,7 +8,8 @@ use notes_syncd::{api, gc, AppState, BoxError};
 /// TLS 1.3 only, with the `ring` crypto provider.
 fn tls_config(tls: &TlsConfig) -> Result<rustls::ServerConfig, BoxError> {
     fn open(path: &Path) -> Result<std::io::BufReader<std::fs::File>, BoxError> {
-        let file = std::fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+        let file = std::fs::File::open(path)
+            .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
         Ok(std::io::BufReader::new(file))
     }
     let certs = rustls_pemfile::certs(&mut open(&tls.cert)?).collect::<Result<Vec<_>, _>>()?;
@@ -46,8 +47,9 @@ async fn run() -> Result<(), BoxError> {
         // Ctrl-C when run by hand, SIGTERM when stopped by systemd or Kubernetes.
         #[cfg(unix)]
         {
-            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                .expect("cannot install the SIGTERM handler");
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .expect("cannot install the SIGTERM handler");
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {}
                 _ = term.recv() => {}
@@ -61,9 +63,13 @@ async fn run() -> Result<(), BoxError> {
 
     match tls {
         Some(tls) => {
-            let rustls_config = axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls_config(&tls)?));
+            let rustls_config =
+                axum_server::tls_rustls::RustlsConfig::from_config(Arc::new(tls_config(&tls)?));
             tracing::info!(%listen, "listening with TLS 1.3");
-            axum_server::bind_rustls(listen, rustls_config).handle(handle).serve(app).await?;
+            axum_server::bind_rustls(listen, rustls_config)
+                .handle(handle)
+                .serve(app)
+                .await?;
         }
         None => {
             tracing::warn!(%listen, "listening WITHOUT TLS: only safe on loopback or behind a TLS-terminating proxy");

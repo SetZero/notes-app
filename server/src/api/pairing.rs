@@ -7,7 +7,10 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::Deserialize;
 
-use super::{bearer_token, decode_field, new_token, parse_uuid, validate_device_name, ApiJson, ClientIp, Device};
+use super::{
+    bearer_token, decode_field, new_token, parse_uuid, validate_device_name, ApiJson, ClientIp,
+    Device,
+};
 use crate::error::ApiError;
 use crate::ratelimit::Class;
 use crate::store::{NewDevice, NewPairing, PairingError};
@@ -126,7 +129,12 @@ pub async fn approve(
 ) -> Result<StatusCode, ApiError> {
     let pairing_id = parse_uuid("pairing_id", &pairing_id)?;
     let pake_msg = decode_field("pake_msg", &body.pake_msg, 1, MAX_PAKE_MSG_BYTES)?;
-    let nonce = decode_field("wrapped_account_key.nonce", &body.wrapped_account_key.nonce, 12, 12)?;
+    let nonce = decode_field(
+        "wrapped_account_key.nonce",
+        &body.wrapped_account_key.nonce,
+        12,
+        12,
+    )?;
     let ciphertext = decode_field(
         "wrapped_account_key.ciphertext",
         &body.wrapped_account_key.ciphertext,
@@ -135,7 +143,14 @@ pub async fn approve(
     )?;
     state
         .store
-        .approve_pairing(&pairing_id, &ctx.account_id, &pake_msg, &nonce, &ciphertext, util::now_ms())
+        .approve_pairing(
+            &pairing_id,
+            &ctx.account_id,
+            &pake_msg,
+            &nonce,
+            &ciphertext,
+            util::now_ms(),
+        )
         .await??;
     tracing::info!(account_id = %ctx.account_id, by = %ctx.device_id, "pairing approved");
     Ok(StatusCode::NO_CONTENT)
@@ -157,7 +172,10 @@ pub async fn poll(
     let token = bearer_token(&parts).ok_or_else(unauthorized)?;
     let pairing_id = util::canonical_uuid(&pairing_id).ok_or_else(unauthorized)?;
     let pairing = state.store.get_pairing(&pairing_id).await?;
-    let stored_hash = pairing.as_ref().map(|p| p.poll_token_hash.clone()).unwrap_or_else(|| vec![0; 32]);
+    let stored_hash = pairing
+        .as_ref()
+        .map(|p| p.poll_token_hash.clone())
+        .unwrap_or_else(|| vec![0; 32]);
     let token_ok = util::ct_eq(&util::sha256(&token), &stored_hash);
     let pairing = pairing.filter(|_| token_ok).ok_or_else(unauthorized)?;
     if pairing.expires_at <= now {
@@ -170,7 +188,11 @@ pub async fn poll(
     // is generated only now, so it never rests in the database in clear text.
     let device_id = util::new_uuid();
     let (device_token, device_token_hash) = new_token();
-    let device = NewDevice { id: &device_id, name: &pairing.device_name, token_hash: &device_token_hash };
+    let device = NewDevice {
+        id: &device_id,
+        name: &pairing.device_name,
+        token_hash: &device_token_hash,
+    };
     let approval = state
         .store
         .deliver_pairing(&pairing_id, device, now)

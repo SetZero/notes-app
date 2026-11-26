@@ -28,6 +28,12 @@ export interface AppState {
    * the pairing runs, `channel` is the number to type on that device.
    */
   join: { channel: string | null } | null;
+  /**
+   * The sign-in already owns an account (with notes on other devices): its
+   * id. The welcome screen then offers to open it here instead of making a
+   * second one.
+   */
+  existingAccount: string | null;
 }
 
 export class AppViewModel extends ViewModel<AppState> {
@@ -52,6 +58,7 @@ export class AppViewModel extends ViewModel<AppState> {
       signedInAs: null,
       draft: null,
       join: null,
+      existingAccount: null,
     });
   }
 
@@ -187,11 +194,27 @@ export class AppViewModel extends ViewModel<AppState> {
   public async createAccount(inviteCode: string, deviceName: string): Promise<void> {
     await this.attempt(async (notes) => {
       const login = this.takeLogin();
-      const kit = login
-        ? await notes.createAccountWithLogin(AppViewModel.serverUrl, login, deviceName)
-        : await notes.createAccount(AppViewModel.serverUrl, inviteCode, deviceName);
-      this.setState({ screen: "recovery-kit", kit });
+      try {
+        const kit = login
+          ? await notes.createAccountWithLogin(AppViewModel.serverUrl, login, deviceName)
+          : await notes.createAccount(AppViewModel.serverUrl, inviteCode, deviceName);
+        this.setState({ screen: "recovery-kit", kit });
+      } catch (error) {
+        const failure = CoreFailure.from(error);
+        // This login already has an account, so it has notes somewhere:
+        // offer to bring them here instead of failing.
+        if (failure.code !== "account_exists" || !failure.accountId) throw error;
+        this.setState({
+          existingAccount: failure.accountId,
+          draft: { mode: "recover", deviceName, accountId: failure.accountId },
+        });
+      }
     });
+  }
+
+  /** Back from the "you already have notes" offer to the plain welcome screen. */
+  public dismissExistingAccount(): void {
+    this.setState({ existingAccount: null });
   }
 
   public async recover(accountId: string, phrase: string, deviceName: string): Promise<void> {
@@ -258,7 +281,7 @@ export class AppViewModel extends ViewModel<AppState> {
       case "unauthorized":
         return "The server no longer accepts this. Start again: sign in again, or scan the QR code on your other device again.";
       case "account_exists":
-        return "You already have an account. Open it with your recovery kit instead.";
+        return "This sign-in already has an account. Open it with your recovery kit, or add this device from one that has your notes.";
       case "forbidden":
       case "not_found":
         return "The server did not accept this. Check the account ID and the recovery phrase. If a sign-in is involved, sign in again: it can be used once and for a few minutes only.";
