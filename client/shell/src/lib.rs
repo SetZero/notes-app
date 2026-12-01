@@ -16,6 +16,7 @@ mod graph;
 mod loopback;
 mod model;
 mod palette;
+mod qr;
 mod sync;
 mod tasks;
 #[cfg(test)]
@@ -73,6 +74,41 @@ pub struct ShellExtras {
     /// Saves a copy of an attachment where the user chooses. Without it the
     /// block menu offers no "Save a copy".
     pub save_file: Option<FileSaver>,
+    /// The camera, for scanning QR codes (joining, a recovery kit). Without
+    /// it the welcome screen offers pasting the link instead.
+    pub camera: Option<Box<dyn Camera>>,
+}
+
+/// One picture from the camera: its brightness (luma), one byte per pixel,
+/// row after row.
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    pub luma: Vec<u8>,
+    /// How far to turn the picture clockwise (0, 90, 180 or 270 degrees) to
+    /// show it upright.
+    pub rotation: u32,
+}
+
+/// What a camera reports.
+pub enum CameraEvent {
+    Frame(Frame),
+    /// The camera stopped and will send nothing more (no permission, taken
+    /// by another app, unplugged).
+    Failed(String),
+}
+
+/// Where a camera sends its frames. Called on a thread of the camera's.
+pub type CameraSink = Box<dyn Fn(CameraEvent) + Send + 'static>;
+
+/// The platform's camera. Only runs while the scanner is on screen.
+pub trait Camera {
+    /// Starts sending frames to `sink` (replacing an earlier sink). `Err`
+    /// when it cannot start at all; later failures arrive as
+    /// [`CameraEvent::Failed`].
+    fn start(&self, sink: CameraSink) -> Result<(), String>;
+    /// Stops the camera. Frames that were on their way may still arrive.
+    fn stop(&self);
 }
 
 /// Asks where to save `name` and writes `data` there. `Ok(false)` when the

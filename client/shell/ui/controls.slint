@@ -60,8 +60,11 @@ export component InkButton inherits Rectangle {
     callback clicked();
     accessible-role: button;
     accessible-label: root.text;
+    accessible-enabled: root.enabled;
     accessible-action-default => {
-        root.clicked();
+        if (root.enabled) {
+            root.clicked();
+        }
     }
 
     horizontal-stretch: 0;

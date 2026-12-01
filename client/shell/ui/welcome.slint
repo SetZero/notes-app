@@ -137,16 +137,99 @@ component SignIn inherits VerticalLayout {
     }
 }
 
+// The camera's picture with a square to aim at. Starts the camera when it
+// appears; whoever shows it stops it (Shell.stop-scanner) when it goes.
+component ScanView inherits Rectangle {
+    in property <string> purpose;
+    init => {
+        Shell.start-scanner(root.purpose);
+    }
+    height: min(root.width, 300px);
+    border-radius: 8px;
+    border-width: 2px;
+    border-color: Theme.ink;
+    background: #10142a;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Shell.scanner-preview;
+        image-fit: cover;
+    }
+
+    // The square to aim at.
+    Rectangle {
+        width: min(parent.width, parent.height) * 0.62;
+        height: self.width;
+        border-radius: 10px;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+
+    if !Shell.scanning && Shell.scanner-problem == "": Text {
+        text: "Starting the camera…";
+        color: #f4e8d0;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 component RecoverForm inherits VerticalLayout {
     spacing: 10px;
     property <int> rev: Shell.welcome-rev;
     changed rev => {
         account.text = Shell.prefill-account;
+        if (Shell.prefill-server != "") {
+            server.text = Shell.prefill-server;
+        }
+        if (Shell.prefill-words != "") {
+            words.text = Shell.prefill-words;
+        }
+        root.scan-kit = false;
     }
+    property <bool> scan-kit;
     Text {
         text: "Open your account on this device with your recovery kit.";
         color: Theme.muted;
         wrap: word-wrap;
+    }
+
+    if Shell.has-camera && !root.scan-kit: HorizontalLayout {
+        alignment: start;
+        InkButton {
+            text: "Scan recovery kit";
+            clicked => {
+                root.scan-kit = true;
+            }
+        }
+    }
+    if root.scan-kit: VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: "Scan the QR code of your recovery kit. It fills in the form; nothing is sent until you open the account.";
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+
+        ScanView {
+            purpose: "kit";
+        }
+
+        if Shell.scanner-problem != "": Text {
+            text: Shell.scanner-problem;
+            color: Theme.danger;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            InkButton {
+                text: "Cancel";
+                clicked => {
+                    Shell.stop-scanner();
+                    root.scan-kit = false;
+                }
+            }
+        }
     }
 
     Labeled {
@@ -263,40 +346,95 @@ component CreateForm inherits VerticalLayout {
     }
 }
 
+component PasteLink inherits VerticalLayout {
+    spacing: 10px;
+    Labeled {
+        label: "Link from the other device";
+        link := Field {
+            placeholder: "https://…#join=…";
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        InkButton {
+            text: Shell.busy ? "Starting…" : "Join";
+            primary: true;
+            enabled: !Shell.busy;
+            clicked => {
+                Shell.begin-join(link.text, Shell.join-device);
+            }
+        }
+    }
+}
+
 component JoinForm inherits VerticalLayout {
+    // Scanning is the way in; pasting the link is the fallback, and the
+    // only way without a (working) camera.
+    property <bool> chose-paste;
+    property <bool> paste: root.chose-paste || !Shell.has-camera;
     spacing: 10px;
     if !Shell.joining: VerticalLayout {
         spacing: 10px;
-        Text {
-            text: "On a device that has your account, open the menu, choose \"Add a device\" and copy the link under the QR code. Paste it here.";
-            color: Theme.muted;
-            wrap: word-wrap;
-        }
-
-        Labeled {
-            label: "Link from the other device";
-            link := Field {
-                placeholder: "https://…#join=…";
-            }
-        }
-
         Labeled {
             label: "Name of this device";
-            device := Field {
-                text: Shell.default-device;
+            Field {
+                text: Shell.join-device;
+                edited(text) => {
+                    Shell.join-device = text;
+                }
             }
         }
 
-        HorizontalLayout {
-            alignment: end;
-            InkButton {
-                text: Shell.busy ? "Starting…" : "Join";
-                primary: true;
-                enabled: !Shell.busy;
-                clicked => {
-                    Shell.begin-join(link.text, device.text);
+        if !root.paste: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: "Scan the QR code shown on your other device: \u{2022}\u{2022}\u{2022} \u{2192} Add a device.";
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+
+            ScanView {
+                purpose: "join";
+            }
+
+            HorizontalLayout {
+                alignment: start;
+                InkButton {
+                    text: "Paste the link instead";
+                    clicked => {
+                        Shell.stop-scanner();
+                        root.chose-paste = true;
+                    }
                 }
             }
+        }
+        if root.paste: VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: Shell.has-camera
+                    ? "On a device that has your account, open the menu, choose \"Add a device\" and copy the link under the QR code. Paste it here."
+                    : "No camera here: on a device that has your account, open the menu, choose \"Add a device\" and copy the link under the QR code. Paste it here.";
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+
+            PasteLink { }
+
+            if Shell.has-camera: HorizontalLayout {
+                alignment: start;
+                InkButton {
+                    text: "Scan the QR code instead";
+                    clicked => {
+                        root.chose-paste = false;
+                    }
+                }
+            }
+        }
+        if Shell.scanner-problem != "": Text {
+            text: Shell.scanner-problem;
+            color: Theme.danger;
+            wrap: word-wrap;
         }
     }
     if Shell.joining: VerticalLayout {
@@ -345,6 +483,13 @@ component JoinForm inherits VerticalLayout {
 
 export component WelcomeScreen inherits Scenic {
     property <int> tab <=> Shell.welcome-tab;
+    // The camera only runs while a scanner is on screen. (The "Join" tab's
+    // scanner starts itself, and this handler runs after it did.)
+    changed tab => {
+        if (root.tab != 2) {
+            Shell.stop-scanner();
+        }
+    }
     // On a narrow screen the three tabs get short labels, so they fit.
     property <bool> short-tabs: root.width < 560px;
     card := Card {
@@ -459,7 +604,27 @@ export component WelcomeScreen inherits Scenic {
 }
 
 // Server, account ID and the 24 words, selectable for copying.
-export component KitDetails inherits VerticalLayout {
+// The kit as a QR code (dark on white, as cameras expect) and as text.
+component KitQr inherits Rectangle {
+    width: 220px;
+    height: 220px;
+    border-radius: 6px;
+    border-width: 2px;
+    border-color: Theme.ink;
+    background: #ffffff;
+    Image {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        source: Shell.kit-qr;
+        image-rendering: pixelated;
+        accessible-role: image;
+        accessible-label: "Recovery kit as a QR code";
+    }
+}
+
+component KitText inherits VerticalLayout {
     spacing: 8px;
     Caption {
         text: "Server";
@@ -487,6 +652,38 @@ export component KitDetails inherits VerticalLayout {
         text: Shell.kit-phrase;
         read-only: true;
         font-family: Theme.mono-font;
+    }
+}
+
+export component KitDetails inherits VerticalLayout {
+    spacing: 10px;
+    Text {
+        text: "Anyone who scans or reads this can open your notes.";
+        color: Theme.danger;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+
+    // Beside each other where there is room, the QR code first otherwise.
+    if root.width >= 520px: HorizontalLayout {
+        spacing: 16px;
+        VerticalLayout {
+            alignment: start;
+            KitQr { }
+        }
+
+        KitText {
+            horizontal-stretch: 1;
+        }
+    }
+    if root.width < 520px: VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            KitQr { }
+        }
+
+        KitText { }
     }
 }
 

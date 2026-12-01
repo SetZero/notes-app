@@ -13,6 +13,7 @@
 // dependency exports symbols from the executable. Nothing to act on.
 #![allow(linker_messages)]
 
+mod camera;
 mod files;
 mod platform;
 
@@ -71,6 +72,8 @@ fn main() -> ExitCode {
     let extras = ShellExtras {
         pick_files: Some(file_picker()),
         save_file: Some(file_saver()),
+        camera: camera::Webcam::find()
+            .map(|webcam| Box::new(webcam) as Box<dyn notes_shell::Camera>),
     };
 
     match notes_shell::run_with(platform, options, extras) {

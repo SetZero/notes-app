@@ -67,8 +67,8 @@ impl Keystore {
             if env.exception_check().unwrap_or(false) {
                 let _ = env.exception_clear();
             }
-            // Not ours to free: the activity object belongs to NativeActivity.
-            std::mem::forget(activity);
+            // `activity` only borrows NativeActivity's object: a JObject frees
+            // nothing when it goes out of scope.
             PathBuf::from(found.map_err(|e| hal_error("finding the no-backup directory", e))?)
         };
         let files = Files::open(no_backup_dir.join("secrets"))?;

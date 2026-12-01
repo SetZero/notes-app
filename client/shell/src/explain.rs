@@ -63,6 +63,22 @@ pub fn pairing(error: &CoreError) -> String {
     }
 }
 
+/// Deleting the account. Whatever went wrong, nothing was deleted.
+pub fn delete_account(error: &CoreError) -> String {
+    match error.code.as_str() {
+        "not_found" | "http_404" | "http_405" => {
+            "This server cannot delete accounts yet. Nothing was deleted.".into()
+        }
+        "unauthorized" | "forbidden" => {
+            "The server did not accept this device for that. Nothing was deleted.".into()
+        }
+        "offline" | "network" => {
+            "The server cannot be reached right now. Nothing was deleted.".into()
+        }
+        code => format!("The account could not be deleted ({code}). Nothing was deleted."),
+    }
+}
+
 /// Saving a change to a note.
 pub fn editor(error: &CoreError) -> String {
     match error.code.as_str() {

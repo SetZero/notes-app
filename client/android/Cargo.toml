@@ -30,6 +30,9 @@ log = "0.4"
 # The phone's time zone, for the times in the note list (reads Android's tzdata).
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 android_logger = "0.15"
+# The NDK camera and image reader, for scanning QR codes (camera.rs links
+# camera2ndk itself; "media" links mediandk for the image reader).
+ndk-sys = { version = "0.6", features = ["media"] }
 
 # The full debug info of Slint and everything below it makes a debug APK of
 # several hundred MB, more than an emulator has room for. Line numbers for
@@ -62,6 +65,14 @@ name = "android.permission.INTERNET"
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.ACCESS_NETWORK_STATE"
+
+# Scanning QR codes (joining a device, a recovery kit); asked for at runtime.
+[[package.metadata.android.uses_permission]]
+name = "android.permission.CAMERA"
+
+[[package.metadata.android.uses_feature]]
+name = "android.hardware.camera"
+required = false
 
 [package.metadata.android.application]
 label = "Notes"

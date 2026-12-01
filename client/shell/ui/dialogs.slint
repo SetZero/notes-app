@@ -249,6 +249,48 @@ export component Dialogs inherits Rectangle {
                     }
                 }
             }
+            if Shell.dialog == "delete-account": VerticalLayout {
+                spacing: 10px;
+                DialogTitle {
+                    text: "Delete account";
+                }
+
+                Body {
+                    text: "This deletes your account on the server for good:\n\u{2022} every note and attachment,\n\u{2022} every device: they are signed out the next time they sync,\n\u{2022} the link to your sign-in, which can then start a new account.";
+                    color: Theme.text;
+                }
+
+                Text {
+                    text: "It cannot be undone. Your recovery kit stops working too.";
+                    color: Theme.danger;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: "Type \u{201c}delete\u{201d} to confirm";
+                    font-size: 14.4px;
+                    color: Theme.muted;
+                }
+
+                confirm := Field {
+                    placeholder: "delete";
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    InkButton {
+                        text: Shell.busy ? "Deleting…" : "Delete everything";
+                        danger: true;
+                        // Only once the word is typed, as in the web app.
+                        enabled: !Shell.busy && confirm.text.to-lowercase() == "delete";
+                        clicked => {
+                            Shell.delete-account();
+                        }
+                    }
+                }
+            }
             if Shell.dialog == "delete-note": VerticalLayout {
                 spacing: 10px;
                 DialogTitle {

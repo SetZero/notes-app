@@ -9,6 +9,8 @@
 // Compiled everywhere so its test runs on the host; only Android links it in use.
 #[cfg(target_os = "android")]
 mod browser;
+#[cfg(target_os = "android")]
+mod camera;
 #[allow(dead_code)]
 mod cxx_shim;
 #[cfg(target_os = "android")]
@@ -32,6 +34,7 @@ mod app {
     use slint::android::AndroidApp;
 
     use crate::browser::Browser;
+    use crate::camera::AndroidCamera;
     use crate::keystore::Keystore;
     use crate::platform::AndroidPlatform;
 
@@ -76,6 +79,15 @@ mod app {
             }
         };
 
+        // For scanning QR codes; without it the app offers pasting a link.
+        let camera = match AndroidCamera::new(&app) {
+            Ok(camera) => Some(Box::new(camera) as Box<dyn notes_shell::Camera>),
+            Err(error) => {
+                log::warn!("no camera: {error}");
+                None
+            }
+        };
+
         if let Err(error) = slint::android::init(app) {
             log::error!("Slint could not start on Android: {error}");
             return;
@@ -88,7 +100,11 @@ mod app {
             utc_offset_minutes: chrono::Local::now().offset().local_minus_utc() / 60,
             open_url: Box::new(move |url| browser.open_url(url)),
         };
-        if let Err(error) = notes_shell::run(platform, options) {
+        let extras = notes_shell::ShellExtras {
+            camera,
+            ..Default::default()
+        };
+        if let Err(error) = notes_shell::run_with(platform, options, extras) {
             log::error!("the window could not be shown: {error}");
         }
     }

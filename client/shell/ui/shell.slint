@@ -145,6 +145,19 @@ export global Shell {
     // Changes when the account ID field should take `prefill-account`.
     in property <int> welcome-rev;
     in property <string> prefill-account;
+    in property <string> prefill-server;
+    in property <string> prefill-words;
+    // The device name on the "Join" tab, for a scanned link.
+    in-out property <string> join-device;
+    // The QR scanner: whether the platform has a camera, whether it runs,
+    // its picture, and why it is not running.
+    in property <bool> has-camera;
+    in property <bool> scanning;
+    in property <image> scanner-preview;
+    in property <string> scanner-problem;
+    // "join" (a link from another device) or "kit" (a recovery kit).
+    callback start-scanner(string);
+    callback stop-scanner();
     // A message that is not a problem ("you already have notes").
     in property <string> notice;
     callback dismiss-notice();
@@ -165,6 +178,8 @@ export global Shell {
     in property <string> kit-server;
     in property <string> kit-account;
     in property <string> kit-phrase;
+    // The kit as a QR code (RecoveryKit::qr_text), for another device to scan.
+    in property <image> kit-qr;
     callback kit-done();
 
     // ------------------------------------------------------- sidebar
@@ -339,4 +354,6 @@ export global Shell {
     callback reveal-kit();
     callback revoke-device(string);
     callback sign-out();
+    // Deletes the account on the server for good (the dialog asks first).
+    callback delete-account();
 }

@@ -8,9 +8,7 @@ use std::time::Duration;
 
 use notes_core::hal::Platform;
 use notes_core::{Core, SyncReport};
-use slint::{
-    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, VecModel,
-};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, VecModel};
 
 use crate::editor::{Editor, EditorHooks};
 use crate::graph;
@@ -1045,7 +1043,7 @@ impl<P: Platform + 'static> Workspace<P> {
             let shell = ui.global::<Shell>();
             shell.set_pairing_step("show".into());
             shell.set_pairing_link(link.as_str().into());
-            shell.set_pairing_qr(qr_image(&link));
+            shell.set_pairing_qr(crate::qr::qr_image(&link));
             shell.set_pairing_device("".into());
             shell.set_pairing_busy(false);
         }
@@ -1143,6 +1141,7 @@ impl<P: Platform + 'static> Workspace<P> {
             // Do not keep the recovery phrase on screen longer than shown.
             shell.set_kit_revealed(false);
             shell.set_kit_phrase("".into());
+            shell.set_kit_qr(slint::Image::default());
             shell.set_kit_account("".into());
             shell.set_kit_server("".into());
         }
@@ -1162,6 +1161,7 @@ impl<P: Platform + 'static> Workspace<P> {
                     shell.set_kit_server(kit.server_url.as_str().into());
                     shell.set_kit_account(kit.account_id.as_str().into());
                     shell.set_kit_phrase(kit.phrase.as_str().into());
+                    shell.set_kit_qr(crate::qr::qr_image(&kit.qr_text()));
                     shell.set_kit_revealed(true);
                 }
             }
@@ -1215,6 +1215,45 @@ impl<P: Platform + 'static> Workspace<P> {
             match me.core.revoke_device(&device_id).await {
                 Ok(()) => me.load_devices(),
                 Err(error) => me.show_dialog_problem(&explain::workspace(&error)),
+            }
+        });
+    }
+
+    /// Deletes the whole account on the server, then leaves to the welcome
+    /// screen. On failure (offline, an older server) nothing changes here.
+    pub fn delete_account(&self) {
+        if self.busy.replace(true) {
+            return;
+        }
+        let Some(me) = self.me.upgrade() else {
+            return;
+        };
+        if let Some(ui) = self.ui.upgrade() {
+            let shell = ui.global::<Shell>();
+            shell.set_busy(true);
+            shell.set_dialog_problem("".into());
+        }
+        spawn(async move {
+            if let Some(editor) = me.editor() {
+                editor.flush().await;
+            }
+            me.sync.stop();
+            let result = me.core.delete_account().await;
+            me.busy.set(false);
+            if let Some(ui) = me.ui.upgrade() {
+                ui.global::<Shell>().set_busy(false);
+            }
+            match result {
+                Ok(()) => {
+                    me.close_dialog();
+                    me.tabs.borrow_mut().clear();
+                    me.select(None);
+                    (me.on_signed_out)();
+                }
+                Err(error) => {
+                    me.sync.start();
+                    me.show_dialog_problem(&explain::delete_account(&error));
+                }
             }
         });
     }
@@ -1285,27 +1324,4 @@ fn tag_rows(tags: Vec<(String, usize)>) -> Vec<TagRow> {
             tags: ModelRc::new(VecModel::from(tags)),
         })
         .collect()
-}
-
-/// `text` as a QR code: dark on white whatever the theme, as cameras expect,
-/// with the quiet zone of four modules that scanners need.
-fn qr_image(text: &str) -> Image {
-    use qrcodegen::{QrCode, QrCodeEcc};
-    let Ok(code) = QrCode::encode_text(text, QrCodeEcc::Medium) else {
-        return Image::default();
-    };
-    const QUIET: i32 = 4;
-    const SCALE: u32 = 8;
-    let modules = code.size() + 2 * QUIET;
-    let side = modules as u32 * SCALE;
-    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(side, side);
-    let width = side as usize;
-    for (i, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
-        let x = (i % width) as u32 / SCALE;
-        let y = (i / width) as u32 / SCALE;
-        let dark = code.get_module(x as i32 - QUIET, y as i32 - QUIET);
-        let v = if dark { 0 } else { 255 };
-        *pixel = Rgba8Pixel::new(v, v, v, 255);
-    }
-    Image::from_rgba8(buffer)
 }

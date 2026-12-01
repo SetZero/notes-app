@@ -416,3 +416,181 @@ fn typing(fx: Fixture) {
     assert_eq!(blocks[3], row("quote", "The gates"));
     assert_eq!(blocks[4], row("paragraph", "See [[Pa]]"));
 }
+
+/// A camera that shows, frame after frame, an empty picture and then a QR
+/// code with `text`, on a thread of its own as a real one would.
+struct TestCamera {
+    text: String,
+    running: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl crate::Camera for TestCamera {
+    fn start(&self, sink: crate::CameraSink) -> Result<(), String> {
+        use std::sync::atomic::Ordering;
+        self.running.store(true, Ordering::Relaxed);
+        let running = self.running.clone();
+        let text = self.text.clone();
+        std::thread::spawn(move || {
+            let blank = crate::Frame {
+                width: 640,
+                height: 480,
+                luma: vec![90; 640 * 480],
+                rotation: 90,
+            };
+            sink(crate::CameraEvent::Frame(blank));
+            while running.load(Ordering::Relaxed) {
+                sink(crate::CameraEvent::Frame(crate::qr::frame_with(
+                    &text, 1280, 720, 90,
+                )));
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        });
+        Ok(())
+    }
+
+    fn stop(&self) {
+        self.running
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The welcome screen (not signed in) with a camera that shows `text`.
+fn welcome_with_camera(
+    text: &str,
+) -> (
+    AppWindow,
+    Rc<crate::app::App<TestPlatform>>,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+) {
+    i_slint_backend_testing::init_no_event_loop();
+    let window = AppWindow::new().unwrap();
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(390.0, 844.0));
+    window.show().unwrap();
+    window
+        .global::<Shell>()
+        .set_default_device("Test phone".into());
+    let running = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let extras = crate::ShellExtras {
+        camera: Some(Box::new(TestCamera {
+            text: text.into(),
+            running: running.clone(),
+        })),
+        ..Default::default()
+    };
+    let app = crate::app::App::new(&window, 0, Rc::new(extras), None);
+    let mut platform = TestPlatform::signed_in();
+    platform.secrets = RefCell::new(BTreeMap::new());
+    app.start(platform);
+    run_pending();
+    assert_eq!(window.global::<Shell>().get_screen(), "welcome");
+    (window, app, running)
+}
+
+/// Lets the camera thread deliver frames and the window read them.
+fn wait_for_scan(window: &AppWindow) {
+    for _ in 0..40 {
+        std::thread::sleep(Duration::from_millis(20));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+        slint::platform::update_timers_and_animations();
+        run_pending();
+        let _ = i_slint_backend_testing::ElementHandle::find_by_element_type_name(window, "Image")
+            .count();
+        if !window.global::<Shell>().get_scanning() {
+            return;
+        }
+    }
+}
+
+#[test]
+fn joining_by_scanning_a_code() {
+    // 16 random bytes, base64url, as the core makes them.
+    let link = "https://notes.example.org/app/#join=c2Nhbm5lZC1zZWNyZXQhIQ";
+    let (window, _app, running) = welcome_with_camera(link);
+    let shell = window.global::<Shell>();
+    assert!(shell.get_has_camera());
+    // The "Join" tab shows the scanner, which starts the camera.
+    shell.set_welcome_tab(2);
+    let _ =
+        i_slint_backend_testing::ElementHandle::find_by_element_type_name(&window, "Image").count();
+    run_pending();
+    assert!(shell.get_scanning(), "{}", shell.get_scanner_problem());
+    wait_for_scan(&window);
+    // The code was read, the camera stopped, and the pairing started with
+    // the scanned link: here it fails only because tests have no network.
+    assert!(!shell.get_scanning());
+    assert!(!running.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(
+        shell.get_problem(),
+        "The server cannot be reached. Check the address and your connection."
+    );
+}
+
+#[test]
+fn scanning_a_recovery_kit_fills_the_form() {
+    let kit = notes_core::RecoveryKit::from_qr_text(
+        "NOTES-RECOVERY-KIT/1\nhttps://notes.example.org\n11111111-1111-4111-8111-111111111111\nabandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+    )
+    .expect("a kit");
+    let (window, _app, _running) = welcome_with_camera(&kit.qr_text());
+    let shell = window.global::<Shell>();
+    shell.invoke_start_scanner("kit".into());
+    wait_for_scan(&window);
+    assert_eq!(shell.get_prefill_server(), "https://notes.example.org");
+    assert_eq!(
+        shell.get_prefill_account(),
+        "11111111-1111-4111-8111-111111111111"
+    );
+    assert!(shell.get_prefill_words().ends_with(" art"));
+    // Filled in, never sent: still on the welcome screen, nothing busy.
+    assert_eq!(shell.get_screen(), "welcome");
+    assert!(!shell.get_busy());
+}
+
+#[test]
+fn a_code_that_is_not_a_link_is_refused() {
+    let (window, _app, _running) = welcome_with_camera("hello");
+    let shell = window.global::<Shell>();
+    shell.invoke_start_scanner("join".into());
+    wait_for_scan(&window);
+    assert!(shell
+        .get_problem()
+        .starts_with("This QR code is not a link to add a device."));
+}
+
+/// Deleting the account: the button stays off until "delete" is typed, and
+/// a failure (here: no network) leaves everything as it was.
+#[test]
+fn deleting_the_account_asks_first() {
+    use i_slint_backend_testing::ElementHandle;
+    let fx = Fixture::new();
+    let note = fx.new_note();
+    let shell = fx.window.global::<Shell>();
+    fx.workspace.open_dialog("delete-account");
+    fx.settle();
+    let button = || {
+        ElementHandle::find_by_accessible_label(&fx.window, "Delete everything")
+            .next()
+            .expect("the button")
+    };
+    assert_eq!(button().accessible_enabled(), Some(false));
+    let field = ElementHandle::find_by_accessible_label(&fx.window, "delete")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput))
+        .expect("the field");
+    field.set_accessible_value("dele");
+    fx.settle();
+    assert_eq!(button().accessible_enabled(), Some(false));
+    field.set_accessible_value("Delete");
+    fx.settle();
+    assert_eq!(button().accessible_enabled(), Some(true));
+    button().invoke_accessible_default_action();
+    fx.settle();
+    assert_eq!(
+        shell.get_dialog_problem(),
+        "The server cannot be reached right now. Nothing was deleted."
+    );
+    assert!(fx.core.status().signed_in);
+    assert!(fx.core.get_note(&note).is_some());
+    assert_eq!(shell.get_screen(), "workspace");
+}

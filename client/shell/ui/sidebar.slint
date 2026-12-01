@@ -195,6 +195,25 @@ export component MenuChip inherits Rectangle {
                         Shell.open-dialog("sign-out");
                     }
                 }
+
+                Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        y: 4px;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                }
+
+                MenuItem {
+                    text: "Delete account…";
+                    icon: Icons.trash;
+                    danger: true;
+                    clicked => {
+                        menu.close();
+                        Shell.open-dialog("delete-account");
+                    }
+                }
             }
         }
     }

@@ -45,6 +45,8 @@ pub struct App<P: Platform + 'static> {
     /// Which server the shown sign-in options are for.
     options_server: RefCell<String>,
     options_timer: Timer,
+    /// Reads QR codes with the camera: a pairing link or a recovery kit.
+    scanner: RefCell<Option<Rc<crate::qr::Scanner>>>,
 }
 
 impl<P: Platform + 'static> App<P> {
@@ -69,9 +71,64 @@ impl<P: Platform + 'static> App<P> {
             loopback: RefCell::new(None),
             options_server: RefCell::new(String::new()),
             options_timer: Timer::default(),
+            scanner: RefCell::new(None),
         });
+        let me = app.me.clone();
+        let scanner =
+            crate::qr::Scanner::new(ui.as_weak(), app.extras.clone(), move |purpose, text| {
+                if let Some(me) = me.upgrade() {
+                    me.scanned(purpose, text);
+                }
+            });
+        *app.scanner.borrow_mut() = Some(scanner);
         app.connect(ui);
         app
+    }
+
+    fn scanner(&self) -> Option<Rc<crate::qr::Scanner>> {
+        self.scanner.borrow().clone()
+    }
+
+    /// A QR code was read: a link from another device joins; a recovery
+    /// kit fills in the "Open my account" form (it is never sent unasked).
+    fn scanned(&self, purpose: &str, text: String) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let shell = ui.global::<Shell>();
+        match purpose {
+            "kit" => match notes_core::RecoveryKit::from_qr_text(&text) {
+                Some(kit) => {
+                    shell.set_prefill_server(kit.server_url.as_str().into());
+                    shell.set_prefill_account(kit.account_id.as_str().into());
+                    shell.set_prefill_words(kit.phrase.as_str().into());
+                    shell.set_welcome_rev(shell.get_welcome_rev().wrapping_add(1));
+                    self.set_problem("");
+                    self.set_notice("The recovery kit was read. Check the name of this device, then open the account.");
+                }
+                None => self.set_problem("This QR code is not a recovery kit. Scan the code under \u{201c}Recovery kit\u{201d} on a device that has your notes, or the one you saved."),
+            },
+            _ => {
+                if parse_pairing_link(&text).is_none() {
+                    self.set_problem("This QR code is not a link to add a device. On a device that has your notes, open the menu (\u{2022}\u{2022}\u{2022}) and choose Add a device.");
+                    return;
+                }
+                let device = shell.get_join_device().to_string();
+                self.begin_join(text, device);
+            }
+        }
+    }
+
+    fn start_scanner(&self, purpose: &str) {
+        if let Some(scanner) = self.scanner() {
+            scanner.start(purpose);
+        }
+    }
+
+    fn stop_scanner(&self) {
+        if let Some(scanner) = self.scanner() {
+            scanner.stop();
+        }
     }
 
     /// Opens the core on `platform` and shows the right screen.
@@ -205,6 +262,7 @@ impl<P: Platform + 'static> App<P> {
                 shell.set_kit_server(kit.server_url.as_str().into());
                 shell.set_kit_account(kit.account_id.as_str().into());
                 shell.set_kit_phrase(kit.phrase.as_str().into());
+                shell.set_kit_qr(crate::qr::qr_image(&kit.qr_text()));
                 shell.set_screen("kit".into());
             }
             Ok(())
@@ -236,7 +294,9 @@ impl<P: Platform + 'static> App<P> {
     fn show_welcome(&self) {
         self.show_screen("welcome");
         if let Some(ui) = self.ui.upgrade() {
-            let server = ui.global::<Shell>().get_default_server().to_string();
+            let shell = ui.global::<Shell>();
+            shell.set_join_device(shell.get_default_device());
+            let server = shell.get_default_server().to_string();
             self.server_changed(server, Duration::ZERO);
         }
     }
@@ -396,6 +456,7 @@ impl<P: Platform + 'static> App<P> {
             shell.set_kit_server("".into());
             shell.set_kit_account("".into());
             shell.set_kit_phrase("".into());
+            shell.set_kit_qr(slint::Image::default());
         }
         self.enter_workspace();
     }
@@ -477,6 +538,7 @@ impl<P: Platform + 'static> App<P> {
         let Some(core) = self.core() else {
             return;
         };
+        self.stop_scanner();
         let me = self.me.clone();
         let workspace = Workspace::new(
             core,
@@ -591,6 +653,18 @@ impl<P: Platform + 'static> App<P> {
             }
         });
         let a = app.clone();
+        shell.on_start_scanner(move |purpose| {
+            if let Some(a) = a() {
+                a.start_scanner(&purpose);
+            }
+        });
+        let a = app.clone();
+        shell.on_stop_scanner(move || {
+            if let Some(a) = a() {
+                a.stop_scanner();
+            }
+        });
+        let a = app.clone();
         shell.on_kit_done(move || {
             if let Some(a) = a() {
                 a.kit_done();
@@ -668,6 +742,12 @@ impl<P: Platform + 'static> App<P> {
         shell.on_save_attachment(move |id| {
             if let Some(w) = w() {
                 w.save_attachment(&id);
+            }
+        });
+        let w = ws.clone();
+        shell.on_delete_account(move || {
+            if let Some(w) = w() {
+                w.delete_account();
             }
         });
         let w = ws.clone();
