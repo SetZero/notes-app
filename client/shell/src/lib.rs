@@ -85,9 +85,15 @@ pub struct Frame {
     pub width: u32,
     pub height: u32,
     pub luma: Vec<u8>,
+    /// The same picture in colour, three bytes (red, green, blue) a pixel,
+    /// for the preview; empty when the camera gives brightness only.
+    pub rgb: Vec<u8>,
     /// How far to turn the picture clockwise (0, 90, 180 or 270 degrees) to
     /// show it upright.
     pub rotation: u32,
+    /// Whether to show the picture mirrored, as for a camera facing the
+    /// user, so it moves the way they do. Codes are read either way.
+    pub mirror: bool,
 }
 
 /// What a camera reports.

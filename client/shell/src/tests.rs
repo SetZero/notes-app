@@ -431,11 +431,19 @@ impl crate::Camera for TestCamera {
         let running = self.running.clone();
         let text = self.text.clone();
         std::thread::spawn(move || {
+            if text == "fail" {
+                sink(crate::CameraEvent::Failed(
+                    "the test camera is unplugged".into(),
+                ));
+                return;
+            }
             let blank = crate::Frame {
                 width: 640,
                 height: 480,
                 luma: vec![90; 640 * 480],
+                rgb: Vec::new(),
                 rotation: 90,
+                mirror: false,
             };
             sink(crate::CameraEvent::Frame(blank));
             while running.load(Ordering::Relaxed) {
@@ -488,15 +496,20 @@ fn welcome_with_camera(
     (window, app, running)
 }
 
-/// Lets the camera thread deliver frames and the window read them.
+/// Lets the camera thread deliver a frame or two and the window read them.
+fn wait_a_frame(window: &AppWindow) {
+    std::thread::sleep(Duration::from_millis(20));
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
+    slint::platform::update_timers_and_animations();
+    run_pending();
+    let _ =
+        i_slint_backend_testing::ElementHandle::find_by_element_type_name(window, "Image").count();
+}
+
+/// Waits until the scanner stops (a code was taken, or the camera failed).
 fn wait_for_scan(window: &AppWindow) {
     for _ in 0..40 {
-        std::thread::sleep(Duration::from_millis(20));
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(50));
-        slint::platform::update_timers_and_animations();
-        run_pending();
-        let _ = i_slint_backend_testing::ElementHandle::find_by_element_type_name(window, "Image")
-            .count();
+        wait_a_frame(window);
         if !window.global::<Shell>().get_scanning() {
             return;
         }
@@ -550,13 +563,41 @@ fn scanning_a_recovery_kit_fills_the_form() {
 
 #[test]
 fn a_code_that_is_not_a_link_is_refused() {
-    let (window, _app, _running) = welcome_with_camera("hello");
+    let (window, _app, running) = welcome_with_camera("hello");
     let shell = window.global::<Shell>();
     shell.invoke_start_scanner("join".into());
-    wait_for_scan(&window);
+    for _ in 0..40 {
+        if !shell.get_problem().is_empty() {
+            break;
+        }
+        wait_a_frame(&window);
+    }
     assert!(shell
         .get_problem()
         .starts_with("This QR code is not a link to add a device."));
+    // The camera stays on for the right code, and reports this one once.
+    for _ in 0..5 {
+        wait_a_frame(&window);
+    }
+    assert!(shell.get_scanning());
+    assert!(running.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+/// A camera that fails can be started again from the scanner.
+#[test]
+fn a_failed_camera_can_be_tried_again() {
+    let (window, _app, running) = welcome_with_camera("fail");
+    let shell = window.global::<Shell>();
+    shell.invoke_start_scanner("join".into());
+    wait_for_scan(&window);
+    assert!(!shell.get_scanning());
+    assert_eq!(
+        shell.get_scanner_problem(),
+        "The camera stopped (the test camera is unplugged)."
+    );
+    shell.invoke_start_scanner("join".into());
+    assert!(shell.get_scanning());
+    assert!(running.load(std::sync::atomic::Ordering::Relaxed));
 }
 
 /// Deleting the account: the button stays off until "delete" is typed, and

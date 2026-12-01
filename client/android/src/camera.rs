@@ -1,6 +1,6 @@
 //! The back camera, for scanning QR codes: the NDK camera (camera2ndk)
-//! writing YUV frames into an AImageReader, of which the shell gets the
-//! brightness plane. The CAMERA permission is asked for at runtime the
+//! writing YUV frames into an AImageReader, which the shell gets as
+//! brightness (for reading codes) and colour (for the preview). The CAMERA permission is asked for at runtime the
 //! first time the scanner opens.
 //!
 //! Everything here is a thin layer over C APIs, so it is unsafe code in one
@@ -251,18 +251,62 @@ unsafe extern "C" fn image_available(context: *mut c_void, reader: *mut ndk::AIm
                 }
             }
             if luma.len() == (width * height) as usize {
+                let rgb = colour(image, &luma, width as usize, height as usize);
                 if let Ok(sink) = listener.sink.lock() {
                     sink(CameraEvent::Frame(Frame {
                         width: width as u32,
                         height: height as u32,
                         luma,
+                        rgb,
                         rotation: listener.rotation,
+                        mirror: false,
                     }));
                 }
             }
         }
     }
     ndk::AImage_delete(image);
+}
+
+/// The colour picture (RGB) of a YUV 4:2:0 image whose brightness is
+/// `luma`: the two colour planes at half size, each with its own row and
+/// pixel stride. Empty when the planes are not there.
+unsafe fn colour(image: *mut ndk::AImage, luma: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let plane = |index: c_int| -> Option<(&[u8], usize, usize)> {
+        let (mut data, mut length, mut row, mut pixel) = (ptr::null_mut(), 0, 0, 0);
+        ndk::AImage_getPlaneData(image, index, &mut data, &mut length);
+        ndk::AImage_getPlaneRowStride(image, index, &mut row);
+        ndk::AImage_getPlanePixelStride(image, index, &mut pixel);
+        if data.is_null() || length <= 0 || row <= 0 || pixel <= 0 {
+            return None;
+        }
+        Some((
+            std::slice::from_raw_parts(data, length as usize),
+            row as usize,
+            pixel as usize,
+        ))
+    };
+    let (Some((u, u_row, u_pixel)), Some((v, v_row, v_pixel))) = (plane(1), plane(2)) else {
+        return Vec::new();
+    };
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for y in 0..height {
+        for x in 0..width {
+            let at = |plane: &[u8], row: usize, pixel: usize| {
+                plane
+                    .get((y / 2) * row + (x / 2) * pixel)
+                    .map_or(0, |&c| c as i32 - 128)
+            };
+            let (cb, cr) = (at(u, u_row, u_pixel), at(v, v_row, v_pixel));
+            let l = luma[y * width + x] as i32;
+            // BT.601, in fixed point (x1024).
+            let r = l + ((1436 * cr) >> 10);
+            let g = l - ((352 * cb + 731 * cr) >> 10);
+            let b = l + ((1815 * cb) >> 10);
+            rgb.extend([r, g, b].map(|c| c.clamp(0, 255) as u8));
+        }
+    }
+    rgb
 }
 
 impl Session {

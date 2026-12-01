@@ -76,9 +76,7 @@ impl<P: Platform + 'static> App<P> {
         let me = app.me.clone();
         let scanner =
             crate::qr::Scanner::new(ui.as_weak(), app.extras.clone(), move |purpose, text| {
-                if let Some(me) = me.upgrade() {
-                    me.scanned(purpose, text);
-                }
+                me.upgrade().is_some_and(|me| me.scanned(purpose, text))
             });
         *app.scanner.borrow_mut() = Some(scanner);
         app.connect(ui);
@@ -91,9 +89,10 @@ impl<P: Platform + 'static> App<P> {
 
     /// A QR code was read: a link from another device joins; a recovery
     /// kit fills in the "Open my account" form (it is never sent unasked).
-    fn scanned(&self, purpose: &str, text: String) {
+    /// False for a code of the wrong kind: then scanning goes on.
+    fn scanned(&self, purpose: &str, text: String) -> bool {
         let Some(ui) = self.ui.upgrade() else {
-            return;
+            return false;
         };
         let shell = ui.global::<Shell>();
         match purpose {
@@ -105,16 +104,21 @@ impl<P: Platform + 'static> App<P> {
                     shell.set_welcome_rev(shell.get_welcome_rev().wrapping_add(1));
                     self.set_problem("");
                     self.set_notice("The recovery kit was read. Check the name of this device, then open the account.");
+                    true
                 }
-                None => self.set_problem("This QR code is not a recovery kit. Scan the code under \u{201c}Recovery kit\u{201d} on a device that has your notes, or the one you saved."),
+                None => {
+                    self.set_problem("This QR code is not a recovery kit. Scan the code under \u{201c}Recovery kit\u{201d} on a device that has your notes, or the one you saved.");
+                    false
+                }
             },
             _ => {
                 if parse_pairing_link(&text).is_none() {
                     self.set_problem("This QR code is not a link to add a device. On a device that has your notes, open the menu (\u{2022}\u{2022}\u{2022}) and choose Add a device.");
-                    return;
+                    return false;
                 }
                 let device = shell.get_join_device().to_string();
                 self.begin_join(text, device);
+                true
             }
         }
     }

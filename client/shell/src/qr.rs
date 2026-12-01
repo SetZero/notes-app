@@ -19,9 +19,9 @@ use crate::{CameraEvent, Frame, ShellExtras};
 
 /// How many modules of white surround the code; scanners need four.
 const QUIET: i32 = 4;
-/// Frames are read at most this large (the longer side), which keeps the
-/// decoder fast on a phone and is plenty for a code that fills a screen.
-const DECODE_SIDE: u32 = 800;
+/// Frames are read at most this large (the longer side): 720p as it is,
+/// which keeps small or distant codes readable and the decoder quick.
+const DECODE_SIDE: u32 = 1280;
 /// The preview is shown at most this large.
 const PREVIEW_SIDE: u32 = 480;
 const POLL: Duration = Duration::from_millis(40);
@@ -61,24 +61,48 @@ fn grey_to_rgba(width: u32, height: u32, luma: &[u8]) -> SharedPixelBuffer<Rgba8
     buffer
 }
 
-/// Every `step`-th pixel in both directions: a frame made smaller.
-fn shrink(frame: &Frame, longest: u32) -> (u32, u32, Vec<u8>) {
-    let step = frame.width.max(frame.height).div_ceil(longest).max(1);
-    let (width, height) = (frame.width / step, frame.height / step);
-    let mut out = Vec::with_capacity((width * height) as usize);
-    for y in 0..height {
-        let row = (y * step * frame.width) as usize;
-        for x in 0..width {
-            out.push(
-                frame
-                    .luma
-                    .get(row + (x * step) as usize)
-                    .copied()
-                    .unwrap_or(0),
-            );
+/// A picture of `channels` bytes a pixel made at most `longest` pixels on
+/// its longer side, each pixel the average of the block it stands for (a
+/// sharper and calmer picture than taking every n-th pixel).
+fn shrink(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    channels: usize,
+    longest: u32,
+) -> (u32, u32, Vec<u8>) {
+    let step = width.max(height).div_ceil(longest).max(1);
+    if step == 1 {
+        return (width, height, data.to_vec());
+    }
+    let (out_w, out_h) = (width / step, height / step);
+    let (w, step) = (width as usize, step as usize);
+    let mut out = Vec::with_capacity(out_w as usize * out_h as usize * channels);
+    let mut sums = vec![0u32; channels];
+    for oy in 0..out_h as usize {
+        for ox in 0..out_w as usize {
+            sums.fill(0);
+            for y in oy * step..(oy + 1) * step {
+                let row = (y * w + ox * step) * channels;
+                for (i, &v) in data[row..row + step * channels].iter().enumerate() {
+                    sums[i % channels] += v as u32;
+                }
+            }
+            let n = (step * step) as u32;
+            out.extend(sums.iter().map(|&sum| (sum / n) as u8));
         }
     }
-    (width, height, out)
+    (out_w, out_h, out)
+}
+
+/// The first QR code rqrr finds in a greyscale picture.
+fn read_code(width: u32, height: u32, luma: impl Fn(usize, usize) -> u8) -> Option<String> {
+    let mut image =
+        rqrr::PreparedImage::prepare_from_greyscale(width as usize, height as usize, luma);
+    image
+        .detect_grids()
+        .into_iter()
+        .find_map(|grid| grid.decode().ok().map(|(_, text)| text))
 }
 
 /// The text of a QR code in the frame, if there is one.
@@ -89,39 +113,51 @@ pub fn decode(frame: &Frame) -> Option<String> {
     {
         return None;
     }
-    let (width, height, luma) = shrink(frame, DECODE_SIDE);
-    let mut image =
-        rqrr::PreparedImage::prepare_from_greyscale(width as usize, height as usize, |x, y| {
-            luma[y * width as usize + x]
-        });
-    image
-        .detect_grids()
-        .into_iter()
-        .find_map(|grid| grid.decode().ok().map(|(_, text)| text))
+    let (width, height, luma) = shrink(&frame.luma, frame.width, frame.height, 1, DECODE_SIDE);
+    let w = width as usize;
+    // Some webcams send the picture mirrored, and a mirrored code does not
+    // read: then the picture is read flipped back.
+    read_code(width, height, |x, y| luma[y * w + x])
+        .or_else(|| read_code(width, height, |x, y| luma[y * w + (w - 1 - x)]))
 }
 
-/// The preview of a frame, turned upright (`rotation` degrees clockwise).
+/// The preview of a frame in colour when the camera gives it, mirrored if
+/// asked, then turned upright (`rotation` degrees clockwise).
 fn preview(frame: &Frame) -> SharedPixelBuffer<Rgba8Pixel> {
-    let (width, height, luma) = shrink(frame, PREVIEW_SIDE);
+    let colour = frame.rgb.len() >= (frame.width * frame.height * 3) as usize;
+    let (width, height, pixels) = if colour {
+        shrink(&frame.rgb, frame.width, frame.height, 3, PREVIEW_SIDE)
+    } else {
+        shrink(&frame.luma, frame.width, frame.height, 1, PREVIEW_SIDE)
+    };
+    let channels = if colour { 3 } else { 1 };
     let quarter_turns = (frame.rotation / 90) % 4;
     let (out_w, out_h) = if quarter_turns % 2 == 1 {
         (height, width)
     } else {
         (width, height)
     };
-    let mut rotated = vec![0u8; (out_w * out_h) as usize];
+    let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(out_w, out_h);
+    let out = buffer.make_mut_slice();
     for y in 0..height {
         for x in 0..width {
+            let i = (y * width + x) as usize * channels;
+            let pixel = if colour {
+                Rgba8Pixel::new(pixels[i], pixels[i + 1], pixels[i + 2], 255)
+            } else {
+                Rgba8Pixel::new(pixels[i], pixels[i], pixels[i], 255)
+            };
+            let x = if frame.mirror { width - 1 - x } else { x };
             let (nx, ny) = match quarter_turns {
                 1 => (height - 1 - y, x),
                 2 => (width - 1 - x, height - 1 - y),
                 3 => (y, width - 1 - x),
                 _ => (x, y),
             };
-            rotated[(ny * out_w + nx) as usize] = luma[(y * width + x) as usize];
+            out[(ny * out_w + nx) as usize] = pixel;
         }
     }
-    grey_to_rgba(out_w, out_h, &rotated)
+    buffer
 }
 
 enum Message {
@@ -130,8 +166,9 @@ enum Message {
     Failed(String),
 }
 
-/// What a scan is for: joining by pairing, or a recovery kit.
-type Found = Box<dyn Fn(&str, String)>;
+/// What a scan is for: joining by pairing, or a recovery kit. Says whether
+/// the code was the right one; if not, the scanner goes on looking.
+type Found = Box<dyn Fn(&str, String) -> bool>;
 
 /// The scanner on the welcome screen: starts the platform's camera, shows
 /// its frames, and hands the first QR code it reads to `found`.
@@ -153,7 +190,7 @@ impl Scanner {
     pub fn new(
         ui: slint::Weak<AppWindow>,
         extras: Rc<ShellExtras>,
-        found: impl Fn(&str, String) + 'static,
+        found: impl Fn(&str, String) -> bool + 'static,
     ) -> Rc<Self> {
         let scanner = Rc::new_cyclic(|me| Self {
             ui,
@@ -233,9 +270,12 @@ impl Scanner {
                 }
                 Message::Found(text) => {
                     let purpose = self.purpose.borrow().clone();
-                    self.stop();
-                    (self.found)(&purpose, text);
-                    return;
+                    if (self.found)(&purpose, text) {
+                        self.stop();
+                        return;
+                    }
+                    // A code, but not the right kind: the camera stays on
+                    // for the right one, and the problem shows meanwhile.
                 }
                 Message::Failed(error) => {
                     self.stop();
@@ -258,17 +298,21 @@ impl Scanner {
 
 /// What the platform's camera calls with each frame, on its own thread.
 fn sink(sender: Sender<Message>, done: Arc<AtomicBool>) -> crate::CameraSink {
+    // The last code read: one held in front of the camera is reported once.
+    let last = std::sync::Mutex::new(None::<String>);
     Box::new(move |event| {
         if done.load(Ordering::Relaxed) {
             return;
         }
         match event {
             CameraEvent::Frame(frame) => {
+                let _ = sender.send(Message::Preview(preview(&frame)));
                 if let Some(text) = decode(&frame) {
-                    done.store(true, Ordering::Relaxed);
-                    let _ = sender.send(Message::Found(text));
-                } else {
-                    let _ = sender.send(Message::Preview(preview(&frame)));
+                    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+                    if last.as_deref() != Some(text.as_str()) {
+                        *last = Some(text.clone());
+                        let _ = sender.send(Message::Found(text));
+                    }
                 }
             }
             CameraEvent::Failed(error) => {
@@ -294,7 +338,9 @@ pub fn frame_with(text: &str, width: u32, height: u32, rotation: u32) -> Frame {
         width,
         height,
         luma,
+        rgb: Vec::new(),
         rotation,
+        mirror: false,
     }
 }
 
@@ -313,7 +359,9 @@ mod tests {
             width: 640,
             height: 480,
             luma: vec![200; 640 * 480],
+            rgb: Vec::new(),
             rotation: 0,
+            mirror: false,
         };
         assert_eq!(decode(&blank), None);
         assert_eq!(
@@ -321,7 +369,9 @@ mod tests {
                 width: 10,
                 height: 10,
                 luma: vec![],
-                rotation: 0
+                rgb: Vec::new(),
+                rotation: 0,
+                mirror: false,
             }),
             None
         );
@@ -333,12 +383,53 @@ mod tests {
             width: 4,
             height: 2,
             luma: vec![0, 1, 2, 3, 4, 5, 6, 7],
+            rgb: Vec::new(),
             rotation: 90,
+            mirror: false,
         };
         let turned = preview(&frame);
         assert_eq!((turned.width(), turned.height()), (2, 4));
         // The first row of a frame turned clockwise is its first column, bottom up.
         let first_row: Vec<u8> = turned.as_slice()[..2].iter().map(|p| p.r).collect();
         assert_eq!(first_row, [4, 0]);
+    }
+
+    #[test]
+    fn previews_are_in_colour_and_mirrored_when_asked() {
+        // Two pixels: red, then blue.
+        let frame = Frame {
+            width: 2,
+            height: 1,
+            luma: vec![76, 29],
+            rgb: vec![255, 0, 0, 0, 0, 255],
+            rotation: 0,
+            mirror: true,
+        };
+        let shown = preview(&frame);
+        let pixels: Vec<(u8, u8, u8)> = shown.as_slice().iter().map(|p| (p.r, p.g, p.b)).collect();
+        assert_eq!(pixels, [(0, 0, 255), (255, 0, 0)]);
+    }
+
+    #[test]
+    fn mirrored_codes_are_read_too() {
+        let link = "https://notes.example.org/app/#join=abc_DEF-123";
+        let mut frame = frame_with(link, 1280, 720, 0);
+        for row in frame.luma.chunks_exact_mut(1280) {
+            row.reverse();
+        }
+        assert_eq!(decode(&frame).as_deref(), Some(link));
+    }
+
+    #[test]
+    fn shrinking_averages_blocks() {
+        // A 4x2 RGB picture made 2x1: each pixel the mean of a 2x2 block.
+        let data = [
+            0, 0, 0, 100, 100, 100, 10, 20, 30, 10, 20, 30, //
+            100, 100, 100, 0, 0, 0, 10, 20, 30, 10, 20, 30,
+        ];
+        assert_eq!(
+            shrink(&data, 4, 2, 3, 2),
+            (2, 1, vec![50, 50, 50, 10, 20, 30])
+        );
     }
 }

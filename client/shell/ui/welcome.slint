@@ -172,6 +172,19 @@ component ScanView inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    // The camera stopped or never started (the reason shows below).
+    if !Shell.scanning && Shell.scanner-problem != "": VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            InkButton {
+                text: "Try again";
+                clicked => {
+                    Shell.start-scanner(root.purpose);
+                }
+            }
+        }
+    }
 }
 
 component RecoverForm inherits VerticalLayout {
