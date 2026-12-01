@@ -13,8 +13,13 @@ $crate = $PSScriptRoot
 
 Push-Location $crate
 try {
+    # Cargo reports progress on stderr, which Windows PowerShell turns into
+    # errors when stderr is redirected; the exit code says how it went.
+    $ErrorActionPreference = "Continue"
     cargo build --release --locked
-    if ($LASTEXITCODE -ne 0) { throw "the build failed" }
+    $built = $LASTEXITCODE
+    $ErrorActionPreference = "Stop"
+    if ($built -ne 0) { throw "the build failed" }
 } finally {
     Pop-Location
 }
@@ -22,10 +27,13 @@ try {
 $target = Join-Path $env:LOCALAPPDATA "Programs\Notes"
 New-Item -ItemType Directory -Force $target | Out-Null
 
-# A running copy keeps the file locked.
-Get-Process -Name "Notes" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -eq (Join-Path $target "Notes.exe") } |
-    Stop-Process -Force
+# A running copy keeps the file locked until it has fully exited.
+$running = Get-Process -Name "Notes" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -eq (Join-Path $target "Notes.exe") }
+if ($running) {
+    $running | Stop-Process -Force
+    $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
+}
 
 Copy-Item (Join-Path $crate "target\release\notes.exe") (Join-Path $target "Notes.exe") -Force
 

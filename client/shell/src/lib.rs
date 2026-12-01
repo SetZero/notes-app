@@ -18,6 +18,7 @@ mod model;
 mod palette;
 mod presence;
 mod qr;
+mod stream;
 mod sync;
 mod tasks;
 #[cfg(test)]
@@ -54,6 +55,10 @@ pub struct ShellOptions {
 }
 
 /// Opens a page in the system's browser, or says why it could not.
+#[cfg(feature = "sse")]
+pub use stream::sse;
+pub use stream::{event_of, EventStream, ServerEvent, ServerEventSink, SseParser};
+
 pub type UrlOpener = Box<dyn Fn(&str) -> Result<(), String>>;
 
 /// A file the user picked, read into memory.
@@ -78,6 +83,9 @@ pub struct ShellExtras {
     /// The camera, for scanning QR codes (joining, a recovery kit). Without
     /// it the welcome screen offers pasting the link instead.
     pub camera: Option<Box<dyn Camera>>,
+    /// The server's event stream: changes and other devices' carets arrive
+    /// at once. Without it the shell polls.
+    pub events: Option<Box<dyn EventStream>>,
 }
 
 /// One picture from the camera: its brightness (luma), one byte per pixel,

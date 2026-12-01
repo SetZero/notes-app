@@ -102,6 +102,21 @@ mod app {
         };
         let extras = notes_shell::ShellExtras {
             camera,
+            events: Some(Box::new(notes_shell::sse::ReqwestEvents::new(
+                std::sync::Arc::new(|| {
+                    // Like the platform's client, but without an overall
+                    // timeout: the event stream stays open. The server sends
+                    // a keep-alive every 25 s, so a silent minute means it
+                    // is gone.
+                    reqwest::Client::builder()
+                        .use_preconfigured_tls(crate::platform::tls_config().map_err(|e| e.0)?)
+                        .redirect(reqwest::redirect::Policy::none())
+                        .connect_timeout(std::time::Duration::from_secs(15))
+                        .read_timeout(std::time::Duration::from_secs(60))
+                        .build()
+                        .map_err(|e| e.to_string())
+                }),
+            ))),
             ..Default::default()
         };
         if let Err(error) = notes_shell::run_with(platform, options, extras) {

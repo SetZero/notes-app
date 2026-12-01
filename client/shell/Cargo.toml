@@ -23,6 +23,13 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 qrcodegen = "1.8"
 # Reads QR codes from camera frames (joining a device, a recovery kit).
 rqrr = "0.11"
+# The `sse` feature: a reader of the server's event stream for apps that
+# talk HTTP with reqwest (desktop, Android). They bring the client.
+reqwest = { version = "0.13.5", default-features = false, optional = true }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "macros", "time"], optional = true }
+
+[features]
+sse = ["dep:reqwest", "dep:tokio"]
 
 [dev-dependencies]
 # Runs the window inside tests: no screen, key events dispatched in-process.

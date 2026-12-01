@@ -2,9 +2,10 @@
 //! this one is: the chips in the note list and the carets in the open note.
 //!
 //! The core seals and sends the place ([`Core::presence`]); this only picks
-//! the moments. The shells have no change stream from the server, so they
-//! ask every second while someone is around or a note is open, every few
-//! seconds otherwise, and soon after the caret moved. (The core sends the
+//! the moments: soon after the caret moved, at once when the server's event
+//! stream says another device moved, and every few seconds to keep the
+//! place alive. Without the stream it asks every second while someone is
+//! around or a note is open. (The core sends the
 //! place itself only when it changed or needs renewing; otherwise asking
 //! only reads where the others are.)
 
@@ -61,6 +62,8 @@ pub struct Presence<P: Platform + 'static> {
     running: Cell<bool>,
     again: Cell<bool>,
     last_answer: Cell<i64>,
+    /// The server's event stream is open: it says when to ask.
+    streaming: Cell<bool>,
     on_peers: PeersHandler,
 }
 
@@ -87,6 +90,7 @@ impl<P: Platform + 'static> Presence<P> {
             running: Cell::new(false),
             again: Cell::new(false),
             last_answer: Cell::new(0),
+            streaming: Cell::new(false),
             on_peers: RefCell::new(None),
         })
     }
@@ -145,10 +149,23 @@ impl<P: Platform + 'static> Presence<P> {
         });
     }
 
+    /// Whether the event stream is open. While it is, news comes through it
+    /// ([`Presence::ask_now`]) and the timer only keeps this device's place
+    /// alive.
+    pub fn set_streaming(&self, streaming: bool) {
+        self.streaming.set(streaming);
+    }
+
+    /// Asks at once: the server said another device moved.
+    pub fn ask_now(&self) {
+        self.ask();
+    }
+
     fn on_tick(&self) {
         let n = self.ticks.get().wrapping_add(1);
         self.ticks.set(n);
-        let busy = self.here.borrow().is_some() || !self.peers.borrow().is_empty();
+        let busy = !self.streaming.get()
+            && (self.here.borrow().is_some() || !self.peers.borrow().is_empty());
         if busy || n.is_multiple_of(IDLE_TICKS) {
             self.ask();
         }

@@ -33,6 +33,8 @@ use crate::ui::{AppWindow, BlockItem, LinkTarget, MenuOption, OutlineItem, Shell
 use crate::PickedFile;
 
 const SAVE_DELAY: Duration = Duration::from_millis(350);
+/// While another device has the note open: it sees the typing as it goes.
+const SAVE_DELAY_TOGETHER: Duration = Duration::from_millis(80);
 /// The key of the title among the pending saves; block ids are UUIDs.
 pub const TITLE: &str = "title";
 /// Kinds that continue on the next line after Enter, as lists do.
@@ -147,6 +149,17 @@ pub struct Editor<P: Platform + 'static> {
     caret: Cell<usize>,
     /// Other devices' carets in this note.
     peers: RefCell<Vec<PeerCaret>>,
+}
+
+impl<P: Platform + 'static> Editor<P> {
+    /// Saves sooner while other devices have the note open.
+    fn save_delay(&self) -> Duration {
+        if self.peers.borrow().is_empty() {
+            SAVE_DELAY
+        } else {
+            SAVE_DELAY_TOGETHER
+        }
+    }
 }
 
 impl<P: Platform + 'static> Editor<P> {
@@ -902,7 +915,7 @@ impl<P: Platform + 'static> Editor<P> {
         let me = self.me.clone();
         let owned = key.to_string();
         let timer = Timer::default();
-        timer.start(TimerMode::SingleShot, SAVE_DELAY, move || {
+        timer.start(TimerMode::SingleShot, self.save_delay(), move || {
             if let Some(me) = me.upgrade() {
                 me.save_now(&owned);
             }

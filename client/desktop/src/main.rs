@@ -74,6 +74,19 @@ fn main() -> ExitCode {
         save_file: Some(file_saver()),
         camera: camera::Webcam::find()
             .map(|webcam| Box::new(webcam) as Box<dyn notes_shell::Camera>),
+        events: Some(Box::new(notes_shell::sse::ReqwestEvents::new(
+            std::sync::Arc::new(|| {
+                // Like the platform's client, but without an overall
+                // timeout: the event stream stays open. The server sends a
+                // keep-alive every 25 s, so a silent minute means it is gone.
+                reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .connect_timeout(std::time::Duration::from_secs(15))
+                    .read_timeout(std::time::Duration::from_secs(60))
+                    .build()
+                    .map_err(|e| e.to_string())
+            }),
+        ))),
     };
 
     match notes_shell::run_with(platform, options, extras) {

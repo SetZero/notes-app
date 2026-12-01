@@ -101,6 +101,8 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
       (report) => this.applyRemoteChanges(report),
       () => this.presence.request(),
     );
+    // Typing goes out at once while another device has the note open.
+    this.sync.hurry = () => this.othersHere();
     this.palette = new PaletteViewModel(notes, this);
   }
 
@@ -112,6 +114,12 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
   public stop(): void {
     this.sync.stop();
     void this.presence.stop();
+  }
+
+  /** Whether another device has the open note. */
+  private othersHere(): boolean {
+    const editor = this.state.editor;
+    return editor !== null && this.presence.peersIn(editor.state.noteId).length > 0;
   }
 
   /** Where this device is, for the others: the note on screen and the caret in it. */
@@ -315,6 +323,8 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
           )
         : null,
     });
+    const editor = this.state.editor;
+    if (editor) editor.hurry = () => this.othersHere();
     this.presence.request();
     await previous?.dispose();
   }

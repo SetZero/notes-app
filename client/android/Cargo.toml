@@ -12,7 +12,7 @@ path = "src/lib.rs"
 
 [dependencies]
 notes-core = { path = "../../common/core" }
-notes-shell = { path = "../shell" }
+notes-shell = { path = "../shell", features = ["sse"] }
 # The shell leaves the backend to the app: on Android, the NativeActivity glue.
 slint = { version = "1.19.1", features = ["backend-android-activity-06"] }
 # HTTPS with rustls. The rustls configuration is built here (ring, Mozilla's

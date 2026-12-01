@@ -18,6 +18,13 @@ use crate::model::{
 };
 use crate::palette::{self, Action, Entry};
 use crate::presence::{peer_color, Presence};
+use crate::stream::ServerEvent;
+
+thread_local! {
+    /// Takes the news of the event stream on the window's thread (the
+    /// stream's reader runs on its own and can only wake this thread).
+    static ON_SERVER_EVENT: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
 use crate::sync::SyncController;
 use crate::tasks::spawn;
 use crate::ui::{
@@ -35,6 +42,10 @@ pub struct Workspace<P: Platform + 'static> {
     me: Weak<Self>,
     sync: Rc<SyncController<P>>,
     presence: Rc<Presence<P>>,
+    /// What the server's event stream said, not yet acted on.
+    server_events: RefCell<Option<std::sync::mpsc::Receiver<ServerEvent>>>,
+    /// The event stream is open.
+    streaming: Cell<bool>,
     utc_offset_minutes: i32,
     notes: RefCell<Vec<NoteMeta>>,
     filter: RefCell<Filter>,
@@ -78,6 +89,8 @@ impl<P: Platform + 'static> Workspace<P> {
             me: me.clone(),
             sync,
             presence,
+            server_events: RefCell::new(None),
+            streaming: Cell::new(false),
             utc_offset_minutes,
             notes: RefCell::new(Vec::new()),
             filter: RefCell::new(Filter::All),
@@ -132,11 +145,90 @@ impl<P: Platform + 'static> Workspace<P> {
         self.refresh_notes();
         self.sync.start();
         self.presence.start();
+        self.listen();
     }
 
     pub fn stop(&self) {
         self.sync.stop();
         self.presence.stop();
+        self.stop_listening();
+    }
+
+    /// Opens the server's event stream, if the platform can read it.
+    fn listen(&self) {
+        let Some(stream) = self.extras.events.as_ref() else {
+            return;
+        };
+        let Ok(request) = self.core.events_request() else {
+            return;
+        };
+        let (sender, receiver) = std::sync::mpsc::channel();
+        *self.server_events.borrow_mut() = Some(receiver);
+        let me = self.me.clone();
+        ON_SERVER_EVENT.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                if let Some(me) = me.upgrade() {
+                    me.take_server_events();
+                }
+            }));
+        });
+        stream.open(
+            request.url,
+            request.authorization,
+            Box::new(move |event| {
+                if sender.send(event).is_ok() {
+                    let _ = slint::invoke_from_event_loop(|| {
+                        ON_SERVER_EVENT.with(|slot| {
+                            if let Some(take) = slot.borrow().as_ref() {
+                                take();
+                            }
+                        });
+                    });
+                }
+            }),
+        );
+    }
+
+    fn stop_listening(&self) {
+        if let Some(stream) = self.extras.events.as_ref() {
+            stream.close();
+        }
+        ON_SERVER_EVENT.with(|slot| slot.borrow_mut().take());
+        self.server_events.borrow_mut().take();
+        self.streaming.set(false);
+        self.presence.set_streaming(false);
+    }
+
+    fn take_server_events(&self) {
+        let events: Vec<ServerEvent> = match self.server_events.borrow().as_ref() {
+            Some(receiver) => receiver.try_iter().collect(),
+            None => return,
+        };
+        let mut sync = false;
+        let mut ask = false;
+        for event in events {
+            match event {
+                ServerEvent::Connected => {
+                    self.streaming.set(true);
+                    self.presence.set_streaming(true);
+                    // What happened while it was down.
+                    sync = true;
+                    ask = true;
+                }
+                ServerEvent::Disconnected => {
+                    self.streaming.set(false);
+                    self.presence.set_streaming(false);
+                }
+                ServerEvent::Changed => sync = true,
+                ServerEvent::Presence => ask = true,
+            }
+        }
+        if sync {
+            self.sync.request(Duration::ZERO);
+        }
+        if ask {
+            self.presence.ask_now();
+        }
     }
 
     #[cfg(test)]
@@ -155,6 +247,7 @@ impl<P: Platform + 'static> Workspace<P> {
     fn show_presence(&self, peers: &[notes_core::Peer]) {
         self.refresh_notes();
         let Some(editor) = self.editor() else {
+            self.sync.set_hurry(false);
             if let Some(ui) = self.ui.upgrade() {
                 ui.global::<Shell>().set_editing_here("".into());
             }
@@ -164,6 +257,8 @@ impl<P: Platform + 'static> Workspace<P> {
             .iter()
             .filter(|p| p.note_id == editor.note_id())
             .collect();
+        // Typing goes out at once while another device watches.
+        self.sync.set_hurry(!here.is_empty());
         if let Some(ui) = self.ui.upgrade() {
             let shell = ui.global::<Shell>();
             shell.set_editing_here(names(&here).into());
@@ -183,7 +278,9 @@ impl<P: Platform + 'static> Workspace<P> {
                 })
                 .collect(),
         );
-        if !here.is_empty() {
+        // Without the event stream, a move of a device in this note is the
+        // best hint that it changed something.
+        if !here.is_empty() && !self.streaming.get() {
             self.sync.request(Duration::ZERO);
         }
     }
@@ -1364,6 +1461,7 @@ impl<P: Platform + 'static> Workspace<P> {
             }
             me.sync.stop();
             me.presence.stop();
+            me.stop_listening();
             let result = me.core.sign_out(true).await;
             me.busy.set(false);
             if let Some(ui) = me.ui.upgrade() {

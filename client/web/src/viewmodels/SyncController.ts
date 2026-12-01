@@ -21,6 +21,11 @@ export interface SyncState {
 
 export class SyncController extends ViewModel<SyncState> {
   private static readonly AFTER_EDIT_MS = 1200;
+  /** While another device has the open note: it sees the typing as it goes. */
+  private static readonly AFTER_EDIT_TOGETHER_MS = 30;
+
+  /** Whether another device has the open note (set by the workspace). */
+  public hurry: () => boolean = () => false;
   private static readonly SAFETY_NET_MS = 60000;
   private static readonly RETRY_OFFLINE_MS = 15000;
   private static readonly RETRY_ERROR_MS = 30000;
@@ -74,7 +79,7 @@ export class SyncController extends ViewModel<SyncState> {
   /** Something was changed on this device. */
   public noteLocalChange(): void {
     this.setState({ pending: this.notes.status().pending });
-    this.request(SyncController.AFTER_EDIT_MS);
+    this.request(this.hurry() ? SyncController.AFTER_EDIT_TOGETHER_MS : SyncController.AFTER_EDIT_MS);
   }
 
   /** Syncs after `delayMs`. Several requests in a row become one sync. */

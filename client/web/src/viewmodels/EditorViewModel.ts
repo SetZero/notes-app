@@ -93,6 +93,11 @@ export interface EditorState {
 
 export class EditorViewModel extends ViewModel<EditorState> {
   private static readonly SAVE_DELAY_MS = 350;
+  /** While another device has the note open. */
+  private static readonly SAVE_DELAY_TOGETHER_MS = 80;
+
+  /** Whether another device has this note open (set by the workspace). */
+  public hurry: () => boolean = () => false;
   private static readonly TITLE = "title";
   private static readonly MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 
@@ -757,7 +762,10 @@ export class EditorViewModel extends ViewModel<EditorState> {
     this.cancel(key);
     this.timers.set(
       key,
-      window.setTimeout(() => this.saveNow(key), EditorViewModel.SAVE_DELAY_MS),
+      window.setTimeout(
+        () => this.saveNow(key),
+        this.hurry() ? EditorViewModel.SAVE_DELAY_TOGETHER_MS : EditorViewModel.SAVE_DELAY_MS,
+      ),
     );
   }
 

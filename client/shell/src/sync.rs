@@ -17,8 +17,10 @@ use crate::tasks::spawn;
 use crate::ui::{AppWindow, Shell};
 
 const AFTER_EDIT: Duration = Duration::from_millis(1200);
-/// Without a change stream from the server, polling is how changes from
-/// other devices arrive.
+/// While another device watches the note.
+const AFTER_EDIT_TOGETHER: Duration = Duration::from_millis(30);
+/// Changes from other devices arrive through the server's event stream;
+/// without it, or when it is down, polling is how they arrive.
 const POLL: Duration = Duration::from_secs(30);
 const RETRY_OFFLINE: Duration = Duration::from_secs(15);
 const RETRY_ERROR: Duration = Duration::from_secs(30);
@@ -35,6 +37,8 @@ pub struct SyncController<P: Platform + 'static> {
     running: Cell<bool>,
     again: Cell<bool>,
     phase: Cell<SyncPhase>,
+    /// Another device is in the open note: changes go out at once.
+    hurry: Cell<bool>,
     /// Called after a sync that brought changes from other devices.
     on_remote: RemoteChangeHandler,
 }
@@ -51,6 +55,7 @@ impl<P: Platform + 'static> SyncController<P> {
             running: Cell::new(false),
             again: Cell::new(false),
             phase: Cell::new(SyncPhase::Idle),
+            hurry: Cell::new(false),
             on_remote: RefCell::new(None),
         })
     }
@@ -82,7 +87,17 @@ impl<P: Platform + 'static> SyncController<P> {
     /// Something was changed on this device.
     pub fn note_local_change(&self) {
         self.show(None);
-        self.request(AFTER_EDIT);
+        self.request(if self.hurry.get() {
+            AFTER_EDIT_TOGETHER
+        } else {
+            AFTER_EDIT
+        });
+    }
+
+    /// While another device has the open note, local changes go out at once
+    /// (otherwise they are gathered for a moment).
+    pub fn set_hurry(&self, hurry: bool) {
+        self.hurry.set(hurry);
     }
 
     /// Syncs after `delay`. Several requests in a row become one sync.

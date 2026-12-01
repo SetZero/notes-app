@@ -31,7 +31,7 @@ fn hal_error(error: impl std::fmt::Display) -> HalError {
 
 /// rustls with ring and Mozilla's root certificates. Certificates are always
 /// verified; there is no way to switch that off here.
-fn tls_config() -> Result<rustls::ClientConfig, HalError> {
+pub fn tls_config() -> Result<rustls::ClientConfig, HalError> {
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
