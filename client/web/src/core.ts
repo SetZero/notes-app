@@ -86,6 +86,27 @@ export interface Device {
   current: boolean;
 }
 
+/** Where this device is: the open note and, while typing, the block and caret. */
+export interface Here {
+  /** Core ids, never the editor's local ones. */
+  note_id: string;
+  block_id?: string;
+  /** The caret in characters (Unicode scalar values), not UTF-16 units. */
+  offset: number;
+}
+
+/** Another device of the account and where it is (from the core). */
+export interface Peer {
+  device_id: string;
+  name: string;
+  note_id: string;
+  block_id: string | null;
+  /** In characters, as in `Here`. */
+  offset: number;
+  /** How long ago it said so. */
+  age_ms: number;
+}
+
 /** An error from the core. `code` is stable; switch on it, not on the text. */
 export class CoreFailure {
   private constructor(
@@ -263,6 +284,15 @@ export class Notes {
 
   public async sync(): Promise<SyncReport> {
     return Notes.parse(await this.app.sync());
+  }
+
+  /**
+   * Says where this device is (`null`: no note open) and returns where the
+   * account's other devices are. Cheap to call often: the core sends the
+   * place only when it changed or is about to expire, and otherwise asks.
+   */
+  public async presence(here: Here | null): Promise<Peer[]> {
+    return Notes.parse(await this.app.presence(here));
   }
 
   public eventsRequest(): EventsRequest {

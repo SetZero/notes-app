@@ -14,6 +14,9 @@ export struct NoteItem {
     todos-done: int,
     files: int,
     links: int,
+    // Other devices of the account editing this note right now, by name.
+    editing: string,
+    editing-color: color,
 }
 
 export struct TodoPreview {
@@ -31,6 +34,8 @@ export struct PhoneCard {
     todos: [TodoPreview],
     has-picture: bool,
     picture: image,
+    editing: string,
+    editing-color: color,
 }
 
 export struct FolderItem {
@@ -69,6 +74,12 @@ export struct BlockItem {
     image: image,
     file-detail: string,
     file-problem: string,
+    // Another device's caret in this block: its name, the text before it
+    // and the last line of that text (after the last line break).
+    peer-name: string,
+    peer-before: string,
+    peer-line: string,
+    peer-color: color,
 }
 
 // An entry of the slash menu or of the link suggestions.
@@ -294,6 +305,11 @@ export global Shell {
     callback new-todo-note();
     callback open-today();
     callback block-focused(string);
+    // The caret moved within a block without typing (arrows, a click).
+    callback block-caret(/* block */ string, /* caret */ int);
+    // Other devices in the open note ("Poco F2 is editing").
+    in property <string> editing-here;
+    in property <color> editing-here-color;
     // The formatting bar: the focused block becomes this kind (or text).
     callback format-block(string);
     // The formatting bar's +: a new block of this kind below.

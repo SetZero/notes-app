@@ -66,6 +66,11 @@ pub fn recovery_verifier(ak: &AccountKey) -> [u8; KEY_LEN] {
     expand(ak, &[b"notes/v1/recovery"])
 }
 
+/// Seals where a device is editing (see `Core::presence`).
+pub fn presence_key(ak: &AccountKey) -> [u8; KEY_LEN] {
+    expand(ak, &[b"notes/v1/presence"])
+}
+
 pub fn aad(block_id: &[u8; 16], note_id: &[u8; 16], version: &str, deleted: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + 16 + 16 + version.len() + 1);
     out.extend_from_slice(b"notes/v1");

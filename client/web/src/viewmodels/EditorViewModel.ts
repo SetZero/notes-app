@@ -5,7 +5,8 @@
 // All writes go through one queue, so they reach the core in the order the
 // user made them.
 
-import { CoreFailure, type Block, type BlockKind, type Notes } from "../core";
+import { CoreFailure, type Block, type BlockKind, type Here, type Notes } from "../core";
+import { charOffset } from "./textOffsets";
 import { ViewModel } from "./ViewModel";
 
 /** Where the caret should go after the next render. */
@@ -136,16 +137,24 @@ export class EditorViewModel extends ViewModel<EditorState> {
   private queue: Promise<void> = Promise.resolve();
   private focusSequence = 0;
   private disposed = false;
+  /**
+   * Where the caret is, for the other devices: a block (page id) and a
+   * UTF-16 index into its text, or the title (`blockId` null). Not state:
+   * moving the caret re-renders nothing.
+   */
+  private caret: { blockId: string | null; index: number } | null = null;
 
   /**
    * @param onLocalChange called after every write to the core
    * @param titles the titles of all notes, for link suggestions
+   * @param onCaretMoved called when the caret went somewhere else, for presence
    */
   public constructor(
     private readonly notes: Notes,
     noteId: string,
     private readonly onLocalChange: () => void,
     private readonly titles: () => string[] = () => [],
+    private readonly onCaretMoved: () => void = () => {},
   ) {
     const note = notes.getNote(noteId);
     super({
@@ -181,9 +190,12 @@ export class EditorViewModel extends ViewModel<EditorState> {
     if (shortcut) {
       this.replace({ ...block, kind: shortcut.kind, text: shortcut.text });
       // The prefix is gone, so the caret moves left by its length.
-      this.focus(blockId, Math.max(0, caret - (text.length - shortcut.text.length)));
+      const moved = Math.max(0, caret - (text.length - shortcut.text.length));
+      this.focus(blockId, moved);
+      this.caretMoved(blockId, moved);
     } else {
       this.replace({ ...block, text });
+      this.caretMoved(blockId, caret);
     }
     if (shortcut) this.updateMenus(blockId, shortcut.kind, shortcut.text, 0);
     else this.updateMenus(blockId, block.kind, text, caret);
@@ -612,6 +624,34 @@ export class EditorViewModel extends ViewModel<EditorState> {
   /** The view reports where the caret is. */
   public setFocused(blockId: string | null): void {
     if (blockId !== this.state.focused) this.setState({ focused: blockId });
+    if (blockId !== null && this.caret?.blockId !== blockId) this.caretMoved(blockId, 0);
+  }
+
+  /**
+   * The view reports a caret move without typing (click, arrow keys,
+   * selection): `index` is the textarea's `selectionStart` (UTF-16), and
+   * `blockId` null means the title.
+   */
+  public caretMoved(blockId: string | null, index: number): void {
+    if (this.caret?.blockId === blockId && this.caret.index === index) return;
+    this.caret = { blockId, index };
+    this.onCaretMoved();
+  }
+
+  /**
+   * Where this device is in the note, for the other devices: core ids and
+   * the caret in characters. Only the note while the caret is in the title,
+   * in an attachment, or in a block the core does not have yet.
+   */
+  public here(): Here | null {
+    if (this.state.gone) return null;
+    const note: Here = { note_id: this.state.noteId, offset: 0 };
+    const caret = this.caret;
+    if (!caret || caret.blockId === null) return note;
+    const block = this.find(caret.blockId);
+    const coreId = this.aliases.get(caret.blockId) ?? (caret.blockId.startsWith("local-") ? null : caret.blockId);
+    if (!block || block.kind === "attachment" || coreId === null) return note;
+    return { ...note, block_id: coreId, offset: charOffset(block.text, caret.index) };
   }
 
   /**
@@ -670,7 +710,7 @@ export class EditorViewModel extends ViewModel<EditorState> {
   }
 
   /** The id the page knows a block from the core by. */
-  private localId(coreId: string): string {
+  public localId(coreId: string): string {
     for (const [local, core] of this.aliases) if (core === coreId) return local;
     return coreId;
   }
@@ -694,6 +734,8 @@ export class EditorViewModel extends ViewModel<EditorState> {
     const text = current?.text ?? fallback.text;
     const created = await this.notes.insertBlock(this.state.noteId, after === null ? null : this.coreId(after), kind, text);
     this.aliases.set(localId, created.block_id);
+    // Now the other devices can be told which block the caret is in.
+    if (this.caret?.blockId === localId) this.onCaretMoved();
     // Changed again while the core was writing it, with no save on its way.
     const now = this.find(localId);
     if (now && !this.timers.has(localId) && (now.text !== created.text || now.kind !== created.kind || Object.keys(now.attrs).length > 0)) {

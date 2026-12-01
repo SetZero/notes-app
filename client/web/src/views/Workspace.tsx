@@ -14,6 +14,7 @@ import { Sidebar } from "./Sidebar";
 export function Workspace({ workspace }: { workspace: WorkspaceViewModel }) {
   const state = useViewModel(workspace);
   const sync = useViewModel(workspace.sync);
+  const presence = useViewModel(workspace.presence);
   const look = useViewModel(theme);
 
   // Ctrl K (Cmd K) anywhere opens the palette; Alt N starts a note.
@@ -37,9 +38,9 @@ export function Workspace({ workspace }: { workspace: WorkspaceViewModel }) {
     <div className={`workspace${paneOpen ? " has-note" : ""}`}>
       <Sidebar workspace={workspace} state={state} sync={sync} look={look} />
       {state.drawer && <button className="scrim" aria-label="Close the menu" onClick={() => workspace.setDrawer(false)} />}
-      <NoteList workspace={workspace} state={state} />
+      <NoteList workspace={workspace} state={state} peers={presence.peers} />
       <PhoneHome workspace={workspace} state={state} sync={sync} />
-      <main className="pane">{state.view === "graph" ? <GraphPane workspace={workspace} state={state} /> : <NotePane workspace={workspace} state={state} sync={sync} />}</main>
+      <main className="pane">{state.view === "graph" ? <GraphPane workspace={workspace} state={state} /> : <NotePane workspace={workspace} state={state} sync={sync} peers={presence.peers} />}</main>
       <Dialogs workspace={workspace} state={state} sync={sync} />
       <Palette palette={workspace.palette} />
     </div>

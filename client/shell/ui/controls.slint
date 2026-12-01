@@ -635,3 +635,25 @@ export component InkScroll inherits Rectangle {
         }
     }
 }
+
+// Another device editing a note: its name on a chip in its colour.
+export component EditingChip inherits VerticalLayout {
+    in property <string> text;
+    in property <color> tint;
+    alignment: center;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    Rectangle {
+        height: label.preferred-height + 4px;
+        width: label.preferred-width + 10px;
+        border-radius: self.height / 2;
+        background: root.tint;
+        label := Text {
+            text: root.text;
+            font-size: 11px;
+            font-weight: 700;
+            color: #ffffff;
+            overflow: elide;
+        }
+    }
+}

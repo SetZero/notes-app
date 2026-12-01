@@ -253,6 +253,7 @@ pub async fn delete_account(
     if account_id != ctx.account_id || !state.store.delete_account(&account_id).await? {
         return Err(ApiError::not_found());
     }
+    state.presence.forget_account(&account_id);
     if let Err(error) = state.blobs.remove_account(&account_id).await {
         // The records are gone, so nothing can reach the files any more.
         tracing::warn!(%account_id, %error, "attachment files of a deleted account remain");

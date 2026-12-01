@@ -4,7 +4,7 @@
 
 import { Theme, Icons } from "theme.slint";
 import { Shell, BlockItem, TabItem, OutlineItem, LinkCard, LinkTarget } from "shell.slint";
-import { Icon, IconButton, SquareButton, Field, TagChip, Notice, SectionLabel, MenuItem, MenuBox, InkScroll } from "controls.slint";
+import { Icon, IconButton, SquareButton, Field, TagChip, Notice, SectionLabel, MenuItem, MenuBox, InkScroll, EditingChip } from "controls.slint";
 import { GraphPane } from "graph.slint";
 
 // ------------------------------------------------------------- tabs
@@ -375,6 +375,13 @@ component BlockRow inherits Rectangle {
         }
     }
     property <bool> crossed: root.kind == "todo" && root.block.done && !input.has-focus;
+    // Caret moves by keys or clicks, for the other devices to see.
+    property <int> caret: input.cursor-position-byte-offset;
+    changed caret => {
+        if (input.has-focus) {
+            Shell.block-caret(root.block.id, root.caret);
+        }
+    }
 
     // The input keeps what the user typed. It takes the model's text only
     // when that really is different (another block, or a change made here
@@ -580,6 +587,69 @@ component BlockRow inherits Rectangle {
                                     Shell.block-edited(root.block.id, self.text, self.cursor-position-byte-offset);
                                 }
 
+                            }
+                        }
+
+                        // Another device's caret, with its name above it. Slint
+                        // does not say where a character is drawn, so the text
+                        // before the caret is laid out the same way: its height
+                        // gives the line, the width of its last line how far
+                        // along (exact unless that line wraps).
+                        if root.block.peer-name != "" && root.kind != "attachment": Rectangle {
+                            property <length> line: one.preferred-height;
+                            property <int> lines: max(1, round(before.preferred-height / max(1px, self.line)));
+                            property <int> wraps: max(1, ceil(last.preferred-width / max(1px, self.width)));
+                            property <length> caret-x: max(0px, min(self.width - 2px, last.preferred-width - (self.wraps - 1) * self.width));
+                            property <length> caret-y: (self.lines - 1) * self.line;
+                            width: parent.width;
+                            height: parent.height;
+                            one := Text {
+                                visible: false;
+                                text: "X";
+                                font-family: input.font-family;
+                                font-size: input.font-size;
+                                font-weight: input.font-weight;
+                            }
+
+                            before := Text {
+                                visible: false;
+                                width: parent.width;
+                                text: root.block.peer-before == "" ? "X" : root.block.peer-before;
+                                wrap: word-wrap;
+                                font-family: input.font-family;
+                                font-size: input.font-size;
+                                font-weight: input.font-weight;
+                            }
+
+                            last := Text {
+                                visible: false;
+                                text: root.block.peer-line;
+                                font-family: input.font-family;
+                                font-size: input.font-size;
+                                font-weight: input.font-weight;
+                            }
+
+                            Rectangle {
+                                x: parent.caret-x;
+                                y: parent.caret-y;
+                                width: 2px;
+                                height: parent.line;
+                                background: root.block.peer-color;
+                            }
+
+                            flag := Rectangle {
+                                x: max(0px, min(parent.caret-x, parent.width - self.width));
+                                y: parent.caret-y - self.height;
+                                width: name.preferred-width + 8px;
+                                height: name.preferred-height + 2px;
+                                border-radius: 3px;
+                                background: root.block.peer-color;
+                                name := Text {
+                                    text: root.block.peer-name;
+                                    font-size: 10.5px;
+                                    font-weight: 700;
+                                    color: #ffffff;
+                                }
                             }
                         }
 
@@ -1042,6 +1112,10 @@ component StatusBar inherits Rectangle {
             color: Theme.muted;
         }
 
+        if Shell.editing-here != "": EditingChip {
+            text: Shell.editing-here + " is editing";
+            tint: Shell.editing-here-color;
+        }
         Rectangle {
             horizontal-stretch: 1;
         }

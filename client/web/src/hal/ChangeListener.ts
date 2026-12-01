@@ -1,7 +1,8 @@
 // Listens to the server's "something changed" stream.
 //
 // EventSource cannot send an Authorization header, so the stream is read with
-// fetch. A notification carries no data; it only means "sync now".
+// fetch. A notification carries no data: "changed" means "sync now",
+// "presence" means "another device moved; ask where it is now".
 
 export interface EventsRequest {
   url: string;
@@ -20,10 +21,12 @@ export class ChangeListener {
    * @param request   where to connect; asked again before every attempt
    * @param onChange  called for every notification, and after every
    *                  (re)connect because changes may have been missed
+   * @param onPresence  called when another device of the account moved
    */
   public constructor(
     private readonly request: () => EventsRequest,
     private readonly onChange: () => void,
+    private readonly onPresence: () => void = () => {},
   ) {}
 
   public start(): void {
@@ -81,6 +84,7 @@ export class ChangeListener {
         const event = buffered.slice(0, end);
         buffered = buffered.slice(end + 2);
         if (/^event: ?changed$/m.test(event)) this.onChange();
+        else if (/^event: ?presence$/m.test(event)) this.onPresence();
       }
       if (buffered.length > ChangeListener.MAX_BUFFER) buffered = "";
     }

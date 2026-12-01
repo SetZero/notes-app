@@ -10,13 +10,14 @@ use notes_core::hal::Platform;
 use notes_core::{Core, SyncReport};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, VecModel};
 
-use crate::editor::{Editor, EditorHooks};
+use crate::editor::{Editor, EditorHooks, PeerCaret};
 use crate::graph;
 use crate::model::{
     backlinks, day_of, find_by_title, folder_tree, shown_folders, tag_counts, visible_notes, when,
     Filter, ListFilter, NoteMeta,
 };
 use crate::palette::{self, Action, Entry};
+use crate::presence::{peer_color, Presence};
 use crate::sync::SyncController;
 use crate::tasks::spawn;
 use crate::ui::{
@@ -33,6 +34,7 @@ pub struct Workspace<P: Platform + 'static> {
     ui: slint::Weak<AppWindow>,
     me: Weak<Self>,
     sync: Rc<SyncController<P>>,
+    presence: Rc<Presence<P>>,
     utc_offset_minutes: i32,
     notes: RefCell<Vec<NoteMeta>>,
     filter: RefCell<Filter>,
@@ -69,11 +71,13 @@ impl<P: Platform + 'static> Workspace<P> {
         on_signed_out: impl Fn() + 'static,
     ) -> Rc<Self> {
         let sync = SyncController::new(core.clone(), ui.clone());
+        let presence = Presence::new(core.clone());
         let workspace = Rc::new_cyclic(|me: &Weak<Self>| Self {
             core,
             ui,
             me: me.clone(),
             sync,
+            presence,
             utc_offset_minutes,
             notes: RefCell::new(Vec::new()),
             filter: RefCell::new(Filter::All),
@@ -102,6 +106,12 @@ impl<P: Platform + 'static> Workspace<P> {
                 me.apply_remote_changes(report);
             }
         });
+        let me = workspace.me.clone();
+        workspace.presence.set_on_peers(move |peers| {
+            if let Some(me) = me.upgrade() {
+                me.show_presence(peers);
+            }
+        });
         workspace
     }
 
@@ -121,10 +131,72 @@ impl<P: Platform + 'static> Workspace<P> {
         }
         self.refresh_notes();
         self.sync.start();
+        self.presence.start();
     }
 
     pub fn stop(&self) {
         self.sync.stop();
+        self.presence.stop();
+    }
+
+    #[cfg(test)]
+    pub fn presence(&self) -> Rc<Presence<P>> {
+        self.presence.clone()
+    }
+
+    /// Tells the other devices where this one is: the open note, and the
+    /// block and caret in it.
+    fn update_here(&self) {
+        self.presence.set_here(self.editor().map(|e| e.here()));
+    }
+
+    /// Other devices moved: chips in the lists, carets in the open note,
+    /// and their edits fetched soon when they are in it.
+    fn show_presence(&self, peers: &[notes_core::Peer]) {
+        self.refresh_notes();
+        let Some(editor) = self.editor() else {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.global::<Shell>().set_editing_here("".into());
+            }
+            return;
+        };
+        let here: Vec<&notes_core::Peer> = peers
+            .iter()
+            .filter(|p| p.note_id == editor.note_id())
+            .collect();
+        if let Some(ui) = self.ui.upgrade() {
+            let shell = ui.global::<Shell>();
+            shell.set_editing_here(names(&here).into());
+            if let Some(first) = here.first() {
+                shell.set_editing_here_color(peer_color(&first.device_id));
+            }
+        }
+        editor.set_peers(
+            here.iter()
+                .filter_map(|p| {
+                    Some(PeerCaret {
+                        block_id: p.block_id.clone()?,
+                        name: p.name.clone(),
+                        offset: p.offset as usize,
+                        color: peer_color(&p.device_id),
+                    })
+                })
+                .collect(),
+        );
+        if !here.is_empty() {
+            self.sync.request(Duration::ZERO);
+        }
+    }
+
+    /// Who of the other devices is in a note, for its chip.
+    fn editing(&self, note_id: &str) -> (SharedString, slint::Color) {
+        let peers = self.presence.peers();
+        let here: Vec<&notes_core::Peer> = peers.iter().filter(|p| p.note_id == note_id).collect();
+        let color = here
+            .first()
+            .map(|p| peer_color(&p.device_id))
+            .unwrap_or_default();
+        (names(&here).into(), color)
     }
 
     pub fn editor(&self) -> Option<Rc<Editor<P>>> {
@@ -228,6 +300,9 @@ impl<P: Platform + 'static> Workspace<P> {
             }
             None => self.blocks.set_vec(Vec::new()),
         }
+        self.update_here();
+        let peers = self.presence.peers();
+        self.show_presence(&peers);
         self.show_tabs();
         self.show_backlinks();
     }
@@ -263,12 +338,19 @@ impl<P: Platform + 'static> Workspace<P> {
                 .map(|me| me.notes.borrow().iter().map(|n| n.title.clone()).collect())
                 .unwrap_or_default()
         };
+        let me = self.me.clone();
+        let caret_moved = move || {
+            if let Some(me) = me.upgrade() {
+                me.update_here();
+            }
+        };
         EditorHooks {
             local_change: Box::new(local_change),
             focus: Box::new(focus),
             title_changed: Box::new(title_changed),
             title_exists: Box::new(title_exists),
             titles: Box::new(titles),
+            caret_moved: Box::new(caret_moved),
         }
     }
 
@@ -402,6 +484,7 @@ impl<P: Platform + 'static> Workspace<P> {
     }
 
     fn note_item(&self, note: &NoteMeta, now: i64) -> NoteItem {
+        let (editing, editing_color) = self.editing(&note.note_id);
         let tags: Vec<SharedString> = note
             .tags
             .iter()
@@ -419,6 +502,8 @@ impl<P: Platform + 'static> Workspace<P> {
             todos_done: count(note.todos_done),
             files: count(note.attachments),
             links: count(note.links.len()),
+            editing,
+            editing_color,
         }
     }
 
@@ -656,7 +741,10 @@ impl<P: Platform + 'static> Workspace<P> {
             + usize::from(picture.is_some()) * 3
             + usize::from(!note.preview.is_empty() && todos.is_empty()) * 2;
         let to_load = picture_block.filter(|id| !self.pictures.borrow().contains_key(id));
+        let (editing, editing_color) = self.editing(&note.note_id);
         let card = PhoneCard {
+            editing,
+            editing_color,
             id: note.note_id.as_str().into(),
             title: note.title.as_str().into(),
             preview: note.preview.as_str().into(),
@@ -1275,6 +1363,7 @@ impl<P: Platform + 'static> Workspace<P> {
                 editor.flush().await;
             }
             me.sync.stop();
+            me.presence.stop();
             let result = me.core.sign_out(true).await;
             me.busy.set(false);
             if let Some(ui) = me.ui.upgrade() {
@@ -1324,4 +1413,11 @@ fn tag_rows(tags: Vec<(String, usize)>) -> Vec<TagRow> {
             tags: ModelRc::new(VecModel::from(tags)),
         })
         .collect()
+}
+
+/// "Poco F2" or "Poco F2, PC123": the devices in a note, for its chip.
+fn names(peers: &[&notes_core::Peer]) -> String {
+    let mut names: Vec<&str> = peers.iter().map(|p| p.name.as_str()).collect();
+    names.dedup();
+    names.join(", ")
 }

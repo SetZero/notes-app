@@ -1,8 +1,9 @@
 // The signed-in app: the lists of notes, which ones are open, and the dialogs.
 
-import { CoreFailure, type Device, type NoteSummary, type Notes, type RecoveryKit, type SyncReport } from "../core";
+import { CoreFailure, type Device, type Here, type NoteSummary, type Notes, type RecoveryKit, type SyncReport } from "../core";
 import { EditorViewModel } from "./EditorViewModel";
 import { PaletteViewModel } from "./PaletteViewModel";
+import { PresenceController } from "./PresenceController";
 import { SyncController } from "./SyncController";
 import { ViewModel } from "./ViewModel";
 
@@ -67,6 +68,8 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
   private static readonly MAX_TABS = 8;
   public readonly sync: SyncController;
   public readonly palette: PaletteViewModel;
+  /** Where the account's other devices are editing. */
+  public readonly presence: PresenceController;
   /** The secret in the QR code that is on screen. */
   private pairingSecret: string | null = null;
 
@@ -92,16 +95,28 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
       kit: null,
       problem: null,
     });
-    this.sync = new SyncController(notes, (report) => this.applyRemoteChanges(report));
+    this.presence = new PresenceController(notes, () => this.here());
+    this.sync = new SyncController(
+      notes,
+      (report) => this.applyRemoteChanges(report),
+      () => this.presence.request(),
+    );
     this.palette = new PaletteViewModel(notes, this);
   }
 
   public start(): void {
     this.sync.start();
+    this.presence.start();
   }
 
   public stop(): void {
     this.sync.stop();
+    void this.presence.stop();
+  }
+
+  /** Where this device is, for the others: the note on screen and the caret in it. */
+  private here(): Here | null {
+    return this.state.view === "note" ? (this.state.editor?.here() ?? null) : null;
   }
 
   public get accountId(): string {
@@ -231,6 +246,7 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
 
   public showView(view: PaneView): void {
     this.setState({ view, drawer: false });
+    this.presence.request();
   }
 
   // ---------------------------------------------------------------- links
@@ -289,8 +305,17 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
       tabs,
       view: "note",
       drawer: false,
-      editor: noteId ? new EditorViewModel(this.notes, noteId, () => this.afterLocalChange(), () => this.state.notes.map((n) => n.title)) : null,
+      editor: noteId
+        ? new EditorViewModel(
+            this.notes,
+            noteId,
+            () => this.afterLocalChange(),
+            () => this.state.notes.map((n) => n.title),
+            () => this.presence.request(),
+          )
+        : null,
     });
+    this.presence.request();
     await previous?.dispose();
   }
 
@@ -524,6 +549,8 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
   public async signOut(): Promise<void> {
     await this.state.editor?.dispose();
     this.sync.stop();
+    // While the session still exists: tell the other devices we left.
+    await this.presence.stop();
     await this.notes.signOut(true);
     this.onSignedOut();
   }
@@ -536,10 +563,12 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
   public async deleteAccount(): Promise<void> {
     await this.state.editor?.dispose();
     this.sync.stop();
+    await this.presence.stop();
     try {
       await this.notes.deleteAccount();
     } catch (error) {
       this.sync.start();
+      this.presence.start();
       this.setState({ problem: WorkspaceViewModel.explain(CoreFailure.from(error)) });
       return;
     }

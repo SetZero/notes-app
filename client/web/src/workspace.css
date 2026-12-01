@@ -1621,3 +1621,109 @@ dialog.palette {
 .menu ul button.danger {
   color: var(--danger);
 }
+
+/* ---- presence: the account's other devices in the list and in the note */
+
+/* One colour per device (views/peers.tsx picks it from the device id).
+   Mid tones that carry white text and stand out on paper and on night. */
+.peer-0 {
+  --peer: #2a66c9;
+}
+
+.peer-1 {
+  --peer: #b8501a;
+}
+
+.peer-2 {
+  --peer: #17845a;
+}
+
+.peer-3 {
+  --peer: #8243c4;
+}
+
+.peer-4 {
+  --peer: #bd2b62;
+}
+
+.peer-5 {
+  --peer: #0a7f8c;
+}
+
+:root[data-theme="night"] .peer-0 {
+  --peer: #4f86e8;
+}
+
+:root[data-theme="night"] .peer-1 {
+  --peer: #d66a2c;
+}
+
+:root[data-theme="night"] .peer-2 {
+  --peer: #26a06f;
+}
+
+:root[data-theme="night"] .peer-3 {
+  --peer: #9b62dc;
+}
+
+:root[data-theme="night"] .peer-4 {
+  --peer: #d9497f;
+}
+
+:root[data-theme="night"] .peer-5 {
+  --peer: #1c9aa8;
+}
+
+.peer-chip,
+.notes .peer-chip {
+  flex-shrink: 0;
+  max-width: 9rem;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--peer);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peers-editing {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+/* Drawn over a block's textarea: takes no space and lets every click through. */
+.remote-carets {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.remote-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--peer);
+}
+
+.remote-caret .flag {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 0 0.3rem;
+  border-radius: 3px 3px 3px 0;
+  background: var(--peer);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}

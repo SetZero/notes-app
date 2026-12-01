@@ -72,6 +72,7 @@ pub async fn delete_account(state: &AppState, account_id: &str) -> Result<String
     if !state.store.delete_account(&account_id).await? {
         return Err(format!("no account {account_id}").into());
     }
+    state.presence.forget_account(&account_id);
     state.blobs.remove_account(&account_id).await?;
     tracing::info!(%account_id, by = "operator", "account deleted");
     Ok(format!(

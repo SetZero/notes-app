@@ -12,7 +12,7 @@ use notes_core::hal::{
     Entropy, FileStore, HalError, HttpRequest, HttpResponse, HttpTransport, NetworkMonitor,
     SecureStore, TimeSource,
 };
-use notes_core::{Core, CoreError, Login, RecoveryKit};
+use notes_core::{Core, CoreError, Here, Login, RecoveryKit};
 
 /// What a recovery kit's QR code holds, in the format every app reads.
 #[wasm_bindgen(js_name = recoveryKitQrText)]
@@ -551,6 +551,26 @@ impl NotesApp {
 
     pub fn sync(&self) -> js_sys::Promise {
         promise!(self, |core| core.sync().await.map(|report| json(&report)))
+    }
+
+    /// Says where this device is and resolves to where the account's other
+    /// devices are, as JSON. `here` is `null` (nowhere: no note open) or
+    /// `{note_id, block_id?, offset}`, the offset counted in characters.
+    pub fn presence(&self, here: JsValue) -> js_sys::Promise {
+        let here = if here.is_null() || here.is_undefined() {
+            Ok(None)
+        } else {
+            js_sys::JSON::stringify(&here)
+                .ok()
+                .and_then(|text| text.as_string())
+                .and_then(|text| serde_json::from_str::<Here>(&text).ok())
+                .map(Some)
+                .ok_or_else(|| CoreError::new("input", "a place is {note_id, block_id?, offset}"))
+        };
+        promise!(self, |core| match here {
+            Ok(here) => core.presence(here.as_ref()).await.map(|peers| json(&peers)),
+            Err(error) => Err(error),
+        })
     }
 
     /// Address and headers for the server's change notifications, as JSON,

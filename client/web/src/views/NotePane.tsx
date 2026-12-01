@@ -1,12 +1,13 @@
 import { IconArrowLeft, IconCheckbox, IconDots, IconFiles, IconHash, IconHeading, IconLink, IconList, IconListDetails, IconListNumbers, IconPaperclip, IconPin, IconPinFilled, IconPlus, IconQuote, IconTrash, IconX } from "@tabler/icons-react";
 import { useEffect, useRef, useState } from "react";
-import type { BlockKind } from "../core";
+import type { BlockKind, Peer } from "../core";
 import type { EditorViewModel } from "../viewmodels/EditorViewModel";
 import type { SyncState } from "../viewmodels/SyncController";
 import { useViewModel } from "../viewmodels/ViewModel";
 import type { WorkspaceState, WorkspaceViewModel } from "../viewmodels/WorkspaceViewModel";
 import empty from "../art/empty.webp";
 import { Editor } from "./Editor";
+import { editingSentence, PeerChips } from "./peers";
 import { plural, syncLabel, when } from "./format";
 
 const ICON = { size: 16, stroke: 1.75, "aria-hidden": true } as const;
@@ -82,7 +83,7 @@ function TagEditor({ editor, tags }: { editor: EditorViewModel; tags: string[] }
 }
 
 /** The bar above an open note: back (phones), folder, tags, pin, attach, more. */
-function NoteBar({ workspace, editor, folders }: { workspace: WorkspaceViewModel; editor: EditorViewModel; folders: string[] }) {
+function NoteBar({ workspace, editor, folders, peers }: { workspace: WorkspaceViewModel; editor: EditorViewModel; folders: string[]; peers: Peer[] }) {
   const state = useViewModel(editor);
   const picker = useRef<HTMLInputElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -120,6 +121,11 @@ function NoteBar({ workspace, editor, folders }: { workspace: WorkspaceViewModel
       <TagEditor editor={editor} tags={state.tags} />
       </div>
       <span className="spacer" />
+      {peers.length > 0 && (
+        <span className="peers-editing" role="status" aria-label={editingSentence(peers)} title={editingSentence(peers)}>
+          <PeerChips peers={peers} />
+        </span>
+      )}
       <button className={`square${state.pinned ? " on" : ""}`} aria-pressed={state.pinned} aria-label={state.pinned ? "Unpin note" : "Pin note"} title={state.pinned ? "Unpin" : "Pin to the top"} onClick={() => editor.togglePinned()}>
         {state.pinned ? <IconPinFilled {...ICON} /> : <IconPin {...ICON} />}
       </button>
@@ -271,16 +277,17 @@ function StatusBar({ editor, sync }: { editor: EditorViewModel; sync: SyncState 
 }
 
 /** The main pane: tabs, then the open note with its bar, side panel and status line. */
-export function NotePane({ workspace, state, sync }: { workspace: WorkspaceViewModel; state: WorkspaceState; sync: SyncState }) {
+export function NotePane({ workspace, state, sync, peers }: { workspace: WorkspaceViewModel; state: WorkspaceState; sync: SyncState; peers: Peer[] }) {
   const editor = state.editor;
+  const here = editor ? peers.filter((p) => p.note_id === editor.state.noteId) : [];
   return (
     <>
       <Tabs workspace={workspace} state={state} />
       {editor ? (
         <>
-          <NoteBar key={`bar-${editor.state.noteId}`} workspace={workspace} editor={editor} folders={workspace.folders.map((f) => f.path)} />
+          <NoteBar key={`bar-${editor.state.noteId}`} workspace={workspace} editor={editor} folders={workspace.folders.map((f) => f.path)} peers={here} />
           <div className="note-body">
-            <Editor key={editor.state.noteId} editor={editor} onOpenLink={(title) => void workspace.openLink(title)} />
+            <Editor key={editor.state.noteId} editor={editor} peers={here} onOpenLink={(title) => void workspace.openLink(title)} />
             <SidePanel workspace={workspace} editor={editor} />
           </div>
           <StatusBar editor={editor} sync={sync} />

@@ -2,6 +2,7 @@
 
 mod accounts;
 mod pairing;
+mod presence;
 mod sync;
 
 use axum::extract::{
@@ -292,6 +293,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/pairings/{pairing_id}", get(pairing::poll))
         .route("/v1/pairings/{pairing_id}/approve", post(pairing::approve))
         .route("/v1/changes", get(sync::pull).post(sync::push))
+        .route("/v1/presence", get(presence::list).post(presence::update))
         .layer(DefaultBodyLimit::max(state.config.limits.max_request_bytes))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

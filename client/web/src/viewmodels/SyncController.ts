@@ -32,15 +32,21 @@ export class SyncController extends ViewModel<SyncState> {
   private again = false;
   private started = false;
 
-  /** @param onRemoteChange called after a sync that brought in changes */
+  /**
+   * @param onRemoteChange called after a sync that brought in changes
+   * @param onPresence     called when the server says another device moved
+   *                       (shares the event stream; does not sync)
+   */
   public constructor(
     private readonly notes: Notes,
     private readonly onRemoteChange: (report: SyncReport) => void,
+    onPresence: () => void = () => {},
   ) {
     super({ phase: "idle", pending: notes.status().pending, problem: null });
     this.listener = new ChangeListener(
       () => this.notes.eventsRequest(),
       () => this.request(0),
+      onPresence,
     );
   }
 

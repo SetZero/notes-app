@@ -62,11 +62,20 @@ jobs:
         run: cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
       - name: Install wasm-bindgen
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      # The tests' loader needs Node 22.15 or later (module.registerHooks).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
       - name: Build the web app
         working-directory: client/web
         run: |
           npm ci --ignore-scripts
           npm run build
+      - name: Test the web app
+        working-directory: client/web
+        run: |
+          npm run typecheck
+          npm test
 
   desktop:
     name: Slint shell and desktop app

@@ -106,6 +106,19 @@ pub struct EditorHooks {
     pub title_exists: Box<dyn Fn(&str) -> bool>,
     /// The titles of all notes, for link suggestions.
     pub titles: Box<dyn Fn() -> Vec<String>>,
+    /// The caret moved (typing, keys, a click, another block).
+    pub caret_moved: Box<dyn Fn()>,
+}
+
+/// Another device's caret, for the block it is in.
+#[derive(Clone)]
+pub struct PeerCaret {
+    /// The core's id of the block.
+    pub block_id: String,
+    pub name: String,
+    /// In characters.
+    pub offset: usize,
+    pub color: slint::Color,
 }
 
 pub struct Editor<P: Platform + 'static> {
@@ -130,6 +143,10 @@ pub struct Editor<P: Platform + 'static> {
     hooks: EditorHooks,
     /// The block with the caret, for the phone's formatting bar.
     focused: RefCell<Option<String>>,
+    /// Where the caret is in the focused block, in characters.
+    caret: Cell<usize>,
+    /// Other devices' carets in this note.
+    peers: RefCell<Vec<PeerCaret>>,
 }
 
 impl<P: Platform + 'static> Editor<P> {
@@ -176,6 +193,8 @@ impl<P: Platform + 'static> Editor<P> {
             shown: Cell::new(true),
             hooks,
             focused: RefCell::new(None),
+            caret: Cell::new(0),
+            peers: RefCell::new(Vec::new()),
         });
         editor.show_fields();
         editor.show_blocks();
@@ -185,6 +204,46 @@ impl<P: Platform + 'static> Editor<P> {
 
     pub fn title(&self) -> String {
         self.state.borrow().title.clone()
+    }
+
+    pub fn note_id(&self) -> &str {
+        &self.note_id
+    }
+
+    /// Where this device is in the note, for the other devices: the block
+    /// with the caret (once the core knows it) and the caret in it.
+    pub fn here(&self) -> notes_core::Here {
+        let block_id = self
+            .focused
+            .borrow()
+            .as_ref()
+            .filter(|id| !self.is_pending_local(id) && self.index_of(id).is_some())
+            .map(|id| self.core_id(id));
+        notes_core::Here {
+            note_id: self.note_id.clone(),
+            offset: if block_id.is_some() {
+                u32::try_from(self.caret.get()).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
+            block_id,
+        }
+    }
+
+    /// Shows the other devices' carets that are in this note.
+    pub fn set_peers(&self, peers: Vec<PeerCaret>) {
+        *self.peers.borrow_mut() = peers;
+        self.show_blocks();
+    }
+
+    /// The caret moved in a block without typing; `caret` is a byte offset.
+    pub fn block_caret(&self, block_id: &str, caret: usize) {
+        let Some(block) = self.latest(block_id) else {
+            return;
+        };
+        *self.focused.borrow_mut() = Some(block_id.to_string());
+        self.caret.set(chars_before(&block.text, caret));
+        (self.hooks.caret_moved)();
     }
 
     fn new_local_id(&self) -> String {
@@ -257,6 +316,9 @@ impl<P: Platform + 'static> Editor<P> {
                 self.update_menus(block_id, &kind, text, caret);
             }
         }
+        *self.focused.borrow_mut() = Some(block_id.to_string());
+        self.caret.set(chars_before(text, caret));
+        (self.hooks.caret_moved)();
         self.schedule(block_id);
         self.show_side();
     }
@@ -679,8 +741,12 @@ impl<P: Platform + 'static> Editor<P> {
 
     /// The caret went into a block.
     pub fn block_focused(&self, block_id: &str) {
+        let moved = self.focused.borrow().as_deref() != Some(block_id);
         *self.focused.borrow_mut() = Some(block_id.to_string());
         self.show_focused_kind();
+        if moved {
+            (self.hooks.caret_moved)();
+        }
     }
 
     fn show_focused_kind(&self) {
@@ -1169,6 +1235,7 @@ impl<P: Platform + 'static> Editor<P> {
     fn rows(&self) -> Vec<BlockItem> {
         let state = self.state.borrow();
         let media = self.media.borrow();
+        let peers = self.peers.borrow();
         let markers = block_markers(state.blocks.iter().map(|b| b.kind.as_str()));
         state
             .blocks
@@ -1187,6 +1254,16 @@ impl<P: Platform + 'static> Editor<P> {
                     .and_then(|s| s.parse::<u64>().ok())
                     .map(readable_size)
                     .unwrap_or_default();
+                let core_id = self.core_id(&block.block_id);
+                let peer = peers.iter().find(|p| p.block_id == core_id);
+                let (peer_before, peer_line) = match peer {
+                    Some(peer) => {
+                        let before: String = block.text.chars().take(peer.offset).collect();
+                        let line = before.rsplit('\n').next().unwrap_or("").to_string();
+                        (before, line)
+                    }
+                    None => (String::new(), String::new()),
+                };
                 BlockItem {
                     id: block.block_id.as_str().into(),
                     kind: block.kind.as_str().into(),
@@ -1197,6 +1274,10 @@ impl<P: Platform + 'static> Editor<P> {
                     image: image.unwrap_or_default(),
                     file_detail: size.into(),
                     file_problem: problem.into(),
+                    peer_name: peer.map(|p| p.name.as_str()).unwrap_or("").into(),
+                    peer_before: peer_before.into(),
+                    peer_line: peer_line.into(),
+                    peer_color: peer.map(|p| p.color).unwrap_or_default(),
                 }
             })
             .collect()
@@ -1229,6 +1310,13 @@ impl<P: Platform + 'static> Editor<P> {
             ui.global::<Shell>().set_editor_problem(problem.into());
         }
     }
+}
+
+/// How many characters come before byte `offset` of `text` (the window's
+/// carets are byte offsets on character boundaries; past the end counts
+/// them all).
+pub fn chars_before(text: &str, offset: usize) -> usize {
+    text.char_indices().take_while(|(i, _)| *i < offset).count()
 }
 
 /// Brings the window's rows up to date, changing only what changed: a row

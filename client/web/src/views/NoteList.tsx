@@ -1,6 +1,8 @@
 import { IconLink, IconMenu2, IconPaperclip, IconPinFilled, IconPlus, IconSearch } from "@tabler/icons-react";
+import type { Peer } from "../core";
 import type { ListFilter, WorkspaceState, WorkspaceViewModel } from "../viewmodels/WorkspaceViewModel";
 import { plural, when } from "./format";
+import { PeerChips } from "./peers";
 
 const ICON = { size: 16, stroke: 1.75 } as const;
 
@@ -11,8 +13,11 @@ const FILTERS: [ListFilter, string][] = [
   ["links", "Linked"],
 ];
 
-/** The notes in the chosen folder, tag or view, with what is in them at a glance. */
-export function NoteList({ workspace, state }: { workspace: WorkspaceViewModel; state: WorkspaceState }) {
+/**
+ * The notes in the chosen folder, tag or view, with what is in them at a
+ * glance, and which of the account's other devices is editing which.
+ */
+export function NoteList({ workspace, state, peers = [] }: { workspace: WorkspaceViewModel; state: WorkspaceState; peers?: Peer[] }) {
   const notes = workspace.visibleNotes;
   const filtered = state.query.trim() !== "" || state.filter !== "all";
 
@@ -56,6 +61,7 @@ export function NoteList({ workspace, state }: { workspace: WorkspaceViewModel; 
             <button aria-current={note.note_id === state.selectedId} onClick={() => void workspace.select(note.note_id)}>
               <span className="title-row">
                 <strong>{note.title || "Untitled"}</strong>
+                <PeerChips peers={peers.filter((p) => p.note_id === note.note_id)} />
                 {note.pinned && <IconPinFilled {...ICON} className="red" role="img" aria-label="Pinned" />}
               </span>
               {note.preview && <span className="preview">{note.preview}</span>}

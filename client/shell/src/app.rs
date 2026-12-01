@@ -731,6 +731,12 @@ impl<P: Platform + 'static> App<P> {
             }
         });
         let e = ed.clone();
+        shell.on_block_caret(move |id, caret| {
+            if let Some(e) = e() {
+                e.block_caret(&id, usize::try_from(caret).unwrap_or(0));
+            }
+        });
+        let e = ed.clone();
         shell.on_format_block(move |kind| {
             if let Some(e) = e() {
                 e.format_focused(&kind);

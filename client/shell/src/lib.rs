@@ -16,6 +16,7 @@ mod graph;
 mod loopback;
 mod model;
 mod palette;
+mod presence;
 mod qr;
 mod sync;
 mod tasks;

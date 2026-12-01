@@ -531,8 +531,10 @@ paths:
       summary: Change notifications (Server-Sent Events)
       description: |
         Sends `event: changed` with a `ChangedEvent` as data whenever a block of the
-        account is accepted, and a comment line every 25 seconds as keep-alive.
-        Optional: clients may poll `pullChanges` instead, as the ESP32 does.
+        account is accepted, `event: presence` (data `{}`) whenever another device's
+        presence changed (ask `listPresence`), and a comment line every 25 seconds as
+        keep-alive. Optional: clients may poll `pullChanges` and `listPresence`
+        instead, as the ESP32 and the desktop and Android apps do.
       responses:
         "200":
           description: An event stream that stays open.
@@ -543,6 +545,67 @@ paths:
               example: |
                 event: changed
                 data: {"cursor": 1234}
+
+                event: presence
+                data: {}
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /v1/presence:
+    get:
+      tags: [Events]
+      operationId: listPresence
+      summary: Where the account's other devices are editing
+      description: |
+        The live presences of the account's other devices, sealed by them. A presence
+        lives for 15 seconds unless renewed and is held in memory only.
+      responses:
+        "200":
+          description: The other devices' presences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresenceList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+    post:
+      tags: [Events]
+      operationId: updatePresence
+      summary: Say where this device is editing, and see the others
+      description: |
+        Sets this device's presence: the place (note, block, caret offset) sealed with
+        AES-256-GCM under HKDF(account key, "notes/v1/presence"), with the AAD
+        "notes/v1/presence" followed by the sending device's id. The server cannot open
+        it. Send neither field to say the device left. Other devices hear of a change
+        through `event: presence`. Answers like `listPresence`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nonce:
+                  type: string
+                  format: byte
+                  description: 12 bytes, base64.
+                ciphertext:
+                  type: string
+                  format: byte
+                  description: At most 512 bytes, base64.
+      responses:
+        "200":
+          description: The other devices' presences.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PresenceList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
@@ -1033,6 +1096,32 @@ components:
           description: Present for `rejected`.
           type: string
           enum: [clock_skew, ciphertext_too_large, invalid_version]
+    PresenceList:
+      type: object
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          items:
+            type: object
+            required: [device_id, name, nonce, ciphertext, age_ms]
+            properties:
+              device_id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              nonce:
+                type: string
+                format: byte
+              ciphertext:
+                type: string
+                format: byte
+              age_ms:
+                type: integer
+                format: int64
+                description: How long ago the device sent it.
+
     ChangedEvent:
       type: object
       required: [cursor]

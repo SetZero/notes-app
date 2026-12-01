@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
-import type { Block, BlockKind } from "../core";
+import type { Block, BlockKind, Peer } from "../core";
 import type { EditorViewModel } from "../viewmodels/EditorViewModel";
 import { useViewModel } from "../viewmodels/ViewModel";
 import { IconCheck, IconCornerDownLeft, IconGripVertical, IconInfoCircle, IconTrash } from "@tabler/icons-react";
 import { Attachment, BLOCK_DRAG_TYPE, isVisual, placementOf, widthOf, wraps } from "./Attachment";
 import { AutoTextarea } from "./AutoTextarea";
+import { RemoteCarets } from "./RemoteCarets";
 
 const KINDS: [BlockKind, string][] = [
   ["paragraph", "Text"],
@@ -48,8 +49,19 @@ function blockAt(target: EventTarget): string | null {
   return target instanceof Element ? (target.closest<HTMLElement>("[data-block-id]")?.dataset.blockId ?? null) : null;
 }
 
-export function Editor({ editor, onOpenLink }: { editor: EditorViewModel; onOpenLink: (title: string) => void }) {
+/**
+ * @param peers other devices with this note open; those with a caret in a
+ *              block get it drawn there
+ */
+export function Editor({ editor, onOpenLink, peers = [] }: { editor: EditorViewModel; onOpenLink: (title: string) => void; peers?: Peer[] }) {
   const state = useViewModel(editor);
+  // The carets of other devices by the page's block id.
+  const carets = new Map<string, Peer[]>();
+  for (const peer of peers) {
+    if (peer.note_id !== state.noteId || !peer.block_id) continue;
+    const blockId = editor.localId(peer.block_id);
+    carets.set(blockId, [...(carets.get(blockId) ?? []), peer]);
+  }
   const container = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   // Where a block that is being dragged would land.
@@ -88,6 +100,8 @@ export function Editor({ editor, onOpenLink }: { editor: EditorViewModel; onOpen
     const position = focus.position === "end" ? area.value.length : focus.position;
     area.focus();
     area.setSelectionRange(position, position);
+    // Set from here, so the browser reports no select event: tell presence.
+    editor.caretMoved(focus.target === "title" ? null : focus.target, position);
     // Only when a new request arrives, not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.sequence]);
@@ -233,6 +247,7 @@ export function Editor({ editor, onOpenLink }: { editor: EditorViewModel; onOpen
         aria-label="Title"
         onChange={(e) => editor.setTitle(e.target.value)}
         onKeyDown={titleKey}
+        onFocus={() => editor.caretMoved(null, 0)}
       />
 
       <div className="blocks">
@@ -362,6 +377,8 @@ export function Editor({ editor, onOpenLink }: { editor: EditorViewModel; onOpen
                   onKeyDown={(e) => blockKey(block, e)}
                   onBlur={() => editor.closeMenus()}
                   onFocus={() => editor.setFocused(block.block_id)}
+                  // Clicks, arrow keys and selections move the caret without typing.
+                  onSelect={(e) => editor.caretMoved(block.block_id, e.currentTarget.selectionStart)}
                   title={block.text.includes("[[") ? "Ctrl+click a [[link]] to open it" : undefined}
                   onClick={(e) => {
                     if (!(e.ctrlKey || e.metaKey)) return;
@@ -373,6 +390,7 @@ export function Editor({ editor, onOpenLink }: { editor: EditorViewModel; onOpen
                   }}
                 />
               )}
+              {block.kind !== "attachment" && carets.has(block.block_id) && <RemoteCarets blockId={block.block_id} text={block.text} peers={carets.get(block.block_id) ?? []} />}
               {slash && (
                 <ul className="popover slash-menu" role="listbox" aria-label="Turn into">
                   {slash.items.map((item, index) => (

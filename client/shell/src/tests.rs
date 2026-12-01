@@ -635,3 +635,85 @@ fn deleting_the_account_asks_first() {
     assert!(fx.core.get_note(&note).is_some());
     assert_eq!(shell.get_screen(), "workspace");
 }
+
+/// Another device in a note: a chip on the note in the list, and its caret
+/// in the block it is in; and this device says where its own caret is.
+#[test]
+fn other_devices_show_where_they_edit() {
+    use slint::Model;
+    let fx = Fixture::new();
+    let note = fx.new_note();
+    let other = fx.new_note();
+    fx.workspace.select(Some(note.clone()));
+    fx.settle();
+    // A new note starts in its title; Enter goes to the first block.
+    fx.typed(
+        "Trip
+Grüße aus Kyoto",
+    );
+    fx.settle();
+    let block_id = fx.core.get_note(&note).unwrap().blocks[0].block_id.clone();
+
+    // This device: the note, the block, the caret in characters (ü and ß
+    // take two bytes each).
+    let here = fx.workspace.editor().unwrap().here();
+    assert_eq!(here.note_id, note);
+    assert_eq!(here.block_id.as_deref(), Some(block_id.as_str()));
+    assert_eq!(here.offset, 15);
+
+    let peer = |note_id: &str, block: Option<&str>, offset| notes_core::Peer {
+        device_id: "7d0c2a51-5b7e-4f0e-9a40-2f6b1c3d4e5f".into(),
+        name: "Poco F2".into(),
+        note_id: note_id.into(),
+        block_id: block.map(String::from),
+        offset,
+        age_ms: 0,
+    };
+    // Tests have no server: its answers are played in by hand, and the
+    // asking (which would fail and drop them as stale) is off.
+    fx.workspace.presence().stop();
+    fx.workspace
+        .presence()
+        .show(vec![peer(&note, Some(&block_id), 5)]);
+    fx.settle();
+    let shell = fx.window.global::<Shell>();
+    let rows: Vec<_> = shell.get_notes().iter().collect();
+    let chip = |id: &str| {
+        rows.iter()
+            .find(|r| r.id == id)
+            .map(|r| r.editing.to_string())
+            .unwrap()
+    };
+    assert_eq!(chip(&note), "Poco F2");
+    assert_eq!(chip(&other), "");
+    assert_eq!(shell.get_editing_here(), "Poco F2");
+    let block = shell.get_blocks().row_data(0).unwrap();
+    assert_eq!(block.peer_name, "Poco F2");
+    assert_eq!(block.peer_before, "Grüße");
+    assert_eq!(block.peer_line, "Grüße");
+
+    // It moved to the other note: the chip moves, the caret goes.
+    fx.workspace.presence().show(vec![peer(&other, None, 0)]);
+    fx.settle();
+    let rows: Vec<_> = shell.get_notes().iter().collect();
+    assert_eq!(
+        rows.iter()
+            .find(|r| r.id == other.as_str())
+            .unwrap()
+            .editing,
+        "Poco F2"
+    );
+    assert_eq!(shell.get_editing_here(), "");
+    assert_eq!(shell.get_blocks().row_data(0).unwrap().peer_name, "");
+}
+
+#[test]
+fn carets_are_counted_in_characters() {
+    use crate::editor::chars_before;
+    assert_eq!(chars_before("Grüße", 0), 0);
+    assert_eq!(chars_before("Grüße", 2), 2);
+    // "ü" and "ß" take two bytes each.
+    assert_eq!(chars_before("Grüße", 4), 3);
+    assert_eq!(chars_before("Grüße", 7), 5);
+    assert_eq!(chars_before("Grüße", 100), 5);
+}

@@ -23,6 +23,7 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
             }
             state.limiter.prune();
             state.events.prune();
+            state.presence.prune();
             if tick % TOMBSTONE_EVERY_TICKS == 1 {
                 match state
                     .store

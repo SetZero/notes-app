@@ -327,13 +327,16 @@ pub async fn events(
     State(state): State<AppState>,
     Device(ctx): Device,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, ApiError> {
-    let receiver = state.events.subscribe(&ctx.account_id)?;
-    let stream = WatchStream::from_changes(receiver)
-        .map(|cursor| {
-            Ok(Event::default()
-                .event("changed")
-                .data(format!("{{\"cursor\":{cursor}}}")))
-        })
+    let subscription = state.events.subscribe(&ctx.account_id)?;
+    let changes = WatchStream::from_changes(subscription.changes).map(|cursor| {
+        Ok(Event::default()
+            .event("changed")
+            .data(format!("{{\"cursor\":{cursor}}}")))
+    });
+    // Another device moved or stopped editing: ask /v1/presence.
+    let presence = WatchStream::from_changes(subscription.presence)
+        .map(|_| Ok(Event::default().event("presence").data("{}")));
+    let stream = futures_util::stream::select(changes, presence)
         .take_until(tokio::time::sleep(MAX_EVENT_STREAM));
     Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(25))))
 }

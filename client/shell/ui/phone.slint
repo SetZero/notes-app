@@ -5,7 +5,7 @@
 
 import { Theme, Icons, Layout } from "theme.slint";
 import { Shell, FolderItem, PhoneCard, TodoPreview } from "shell.slint";
-import { Icon, IconButton, Brand, Field, Notice, InkScroll, MenuItem, MenuBox } from "controls.slint";
+import { Icon, IconButton, Brand, Field, Notice, InkScroll, MenuItem, MenuBox, EditingChip } from "controls.slint";
 import { Pill, MenuChip, Sidebar } from "sidebar.slint";
 import { AddTag, EditorColumn } from "notepane.slint";
 import { GraphPane } from "graph.slint";
@@ -220,6 +220,15 @@ component Card inherits Rectangle {
                         color: Theme.accent;
                     }
                 }
+            }
+
+            if root.card.editing != "": HorizontalLayout {
+                EditingChip {
+                    text: root.card.editing;
+                    tint: root.card.editing-color;
+                }
+
+                Rectangle { }
             }
 
             for todo in root.card.todos: HorizontalLayout {

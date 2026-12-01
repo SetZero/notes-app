@@ -1021,3 +1021,75 @@ async fn a_device_is_added_by_pairing_and_only_with_the_secret() {
         "input"
     );
 }
+
+#[tokio::test]
+async fn devices_see_where_the_others_are_editing_and_the_server_cannot_read_it() {
+    let app = app().await;
+    let phone = device(&app).await;
+    let kit = phone
+        .core
+        .create_account(SERVER, INVITE, "Poco F2")
+        .await
+        .unwrap();
+    let note = phone.core.create_note("").await.unwrap();
+    let pc = device(&app).await;
+    pc.core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "PC123")
+        .await
+        .unwrap();
+    assert!(pc.core.presence(None).await.unwrap().is_empty());
+
+    let here = notes_core::Here {
+        note_id: note.note_id.clone(),
+        block_id: Some(note.blocks[0].block_id.clone()),
+        offset: 7,
+    };
+    // A device does not see itself.
+    assert!(phone.core.presence(Some(&here)).await.unwrap().is_empty());
+    let peers = pc.core.presence(None).await.unwrap();
+    assert_eq!(peers.len(), 1);
+    let peer = &peers[0];
+    assert_eq!(peer.name, "Poco F2");
+    assert_eq!(peer.note_id, note.note_id);
+    assert_eq!(
+        peer.block_id.as_deref(),
+        Some(note.blocks[0].block_id.as_str())
+    );
+    assert_eq!(peer.offset, 7);
+    // The phone sees the PC once it says where it is.
+    let pc_here = notes_core::Here {
+        note_id: note.note_id.clone(),
+        block_id: None,
+        offset: 0,
+    };
+    pc.core.presence(Some(&pc_here)).await.unwrap();
+    let seen = phone.core.presence(Some(&here)).await.unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        (seen[0].name.as_str(), seen[0].block_id.as_deref()),
+        ("PC123", None)
+    );
+
+    // Asking again from the same place sends nothing new, so the others
+    // hear of no change and devices cannot keep answering each other.
+    let before = app.state.presence.others(&kit.account_id, "nobody");
+    phone.core.presence(Some(&here)).await.unwrap();
+    pc.core.presence(Some(&pc_here)).await.unwrap();
+    let held = app.state.presence.others(&kit.account_id, "nobody");
+    let sealed = |list: &[notes_syncd::presence::Seen]| -> Vec<String> {
+        list.iter().map(|s| s.ciphertext.clone()).collect()
+    };
+    assert_eq!(sealed(&before), sealed(&held));
+
+    // The server holds only sealed bytes: no note id, no block id.
+    assert_eq!(held.len(), 2);
+    for sealed in &held {
+        for id in [&note.note_id, &note.blocks[0].block_id] {
+            assert!(!sealed.ciphertext.contains(id.as_str()));
+        }
+    }
+
+    // Gone when the phone leaves the note.
+    phone.core.presence(None).await.unwrap();
+    assert!(pc.core.presence(Some(&pc_here)).await.unwrap().is_empty());
+}

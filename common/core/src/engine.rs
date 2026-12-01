@@ -28,7 +28,10 @@ use crate::hlc::{self, Hlc};
 use crate::ids::{uuid_bytes, uuid_from_random};
 use crate::order;
 
+mod presence;
 mod signin;
+
+pub use presence::{Here, Peer};
 pub use signin::{Provider, SignInOptions, SignedIn};
 
 /// Longest text of one block. With JSON escaping and the rest of the payload
@@ -415,6 +418,8 @@ pub struct Core<P: Platform> {
     syncing: Cell<bool>,
     /// A sign-in at an identity provider that is waiting for its answer.
     sign_in: RefCell<Option<signin::PendingSignIn>>,
+    /// The place this device last told the server, and when.
+    presence_sent: RefCell<Option<(Option<Here>, i64)>>,
 }
 
 /// Clears the "sync is running" flag even if the sync future is dropped.
@@ -720,6 +725,7 @@ impl<P: Platform> Core<P> {
             state: RefCell::new(state),
             syncing: Cell::new(false),
             sign_in: RefCell::new(None),
+            presence_sent: RefCell::new(None),
         })
     }
 

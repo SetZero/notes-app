@@ -3,7 +3,7 @@
 
 import { Theme, Icons } from "theme.slint";
 import { Shell, NoteItem } from "shell.slint";
-import { Icon, InkButton, Field, Chip, Notice, InkScroll } from "controls.slint";
+import { Icon, InkButton, Field, Chip, Notice, InkScroll, EditingChip } from "controls.slint";
 import { Selection } from "sidebar.slint";
 
 component MiniTag inherits Rectangle {
@@ -77,6 +77,10 @@ component NoteCard inherits Rectangle {
                 vertical-alignment: center;
             }
 
+            if root.note.editing != "": EditingChip {
+                text: root.note.editing;
+                tint: root.note.editing-color;
+            }
             if root.note.pinned: VerticalLayout {
                 alignment: center;
                 Icon {

@@ -11,6 +11,7 @@ pub mod error;
 pub mod events;
 pub mod gc;
 pub mod oidc;
+pub mod presence;
 pub mod ratelimit;
 pub mod store;
 pub mod util;
@@ -25,6 +26,7 @@ pub struct Inner {
     pub store: store::Store,
     pub blobs: blobs::BlobStore,
     pub events: events::EventHub,
+    pub presence: presence::PresenceHub,
     pub limiter: ratelimit::RateLimiter,
     pub oidc: oidc::OidcProviders,
     /// SHA-256 of the invite code, so comparisons never depend on its length.
@@ -61,6 +63,7 @@ impl AppState {
             store,
             blobs,
             events: events::EventHub::new(),
+            presence: presence::PresenceHub::new(),
             limiter: ratelimit::RateLimiter::new(),
             oidc,
             invite_hash,
