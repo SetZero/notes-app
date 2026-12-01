@@ -1582,3 +1582,42 @@ dialog.palette {
     box-shadow: var(--shadow-small);
   }
 }
+
+/* ---- the recovery kit: QR code beside the words */
+
+.kit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.25rem;
+  align-items: flex-start;
+}
+
+.kit-qr {
+  flex: 0 0 13rem;
+  margin: 1rem 0 0;
+}
+
+.kit-qr .qr {
+  width: 13rem;
+  margin: 0;
+}
+
+.kit-qr .hint {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+}
+
+.kit-text {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.menu ul li.separated {
+  margin-top: 0.25rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.menu ul button.danger {
+  color: var(--danger);
+}

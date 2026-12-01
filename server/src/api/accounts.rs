@@ -241,6 +241,26 @@ pub async fn list_devices(
     Ok(Json(serde_json::json!({ "devices": devices })))
 }
 
+/// Deletes the caller's whole account: notes, attachments, every device and
+/// the link to an OIDC identity. Only a device of that account can do it.
+pub async fn delete_account(
+    State(state): State<AppState>,
+    Device(ctx): Device,
+    Path(account_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let account_id = parse_uuid("account_id", &account_id)?;
+    // Another account looks the same as one that does not exist.
+    if account_id != ctx.account_id || !state.store.delete_account(&account_id).await? {
+        return Err(ApiError::not_found());
+    }
+    if let Err(error) = state.blobs.remove_account(&account_id).await {
+        // The records are gone, so nothing can reach the files any more.
+        tracing::warn!(%account_id, %error, "attachment files of a deleted account remain");
+    }
+    tracing::info!(%account_id, by = %ctx.device_id, "account deleted");
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn revoke_device(
     State(state): State<AppState>,
     Device(ctx): Device,

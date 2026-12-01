@@ -130,12 +130,56 @@ pub struct Login {
     pub id_token: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct RecoveryKit {
     pub server_url: String,
     pub account_id: String,
     /// The account key as 24 words. Whoever has it can read every note.
     pub phrase: String,
+}
+
+/// The first line of a recovery kit's QR code. Not a web address on
+/// purpose: a camera app shows it as text instead of opening a browser that
+/// would keep the words in its history.
+const KIT_QR_HEADER: &str = "NOTES-RECOVERY-KIT/1";
+
+impl RecoveryKit {
+    /// What the kit's QR code holds: the header, then server, account ID and
+    /// the 24 words, one per line. Every app writes and reads this format.
+    pub fn qr_text(&self) -> String {
+        format!(
+            "{KIT_QR_HEADER}\n{}\n{}\n{}",
+            self.server_url, self.account_id, self.phrase
+        )
+    }
+
+    /// Reads a scanned kit. `None` for anything that is not one; the words
+    /// themselves are checked when the account is opened.
+    pub fn from_qr_text(text: &str) -> Option<Self> {
+        let mut lines = text.trim().lines().map(str::trim);
+        if lines.next()? != KIT_QR_HEADER {
+            return None;
+        }
+        let server_url = lines.next()?.to_string();
+        let account_id = lines.next()?.to_string();
+        let phrase = lines
+            .next()?
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if lines.next().is_some()
+            || !(server_url.starts_with("https://") || server_url.starts_with("http://"))
+            || uuid_bytes(&account_id).is_none()
+            || phrase.split(' ').count() != 24
+        {
+            return None;
+        }
+        Some(Self {
+            server_url,
+            account_id,
+            phrase,
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -1054,6 +1098,26 @@ impl<P: Platform> Core<P> {
             state.cursor = 0;
         }
         self.wipe_files().await
+    }
+
+    /// Deletes the whole account on the server: every note and attachment,
+    /// every device (they are signed out at their next sync) and the link to
+    /// a sign-in, which can then make a new account. Then removes it from
+    /// this device. Cannot be undone; the recovery phrase is useless after.
+    pub async fn delete_account(&self) -> Result<()> {
+        let (server_url, token) = self.session_endpoint()?;
+        let account_id = self
+            .state
+            .borrow()
+            .session
+            .as_ref()
+            .map(|s| s.account_id.clone())
+            .ok_or_else(CoreError::not_signed_in)?;
+        let path = format!("/v1/accounts/{account_id}");
+        self.call::<()>(&server_url, "DELETE", &path, Some(&token), None)
+            .await?;
+        // The server no longer knows this device: nothing to revoke.
+        self.sign_out(false).await
     }
 
     /// Where and how to listen for "something changed" notifications. The
@@ -2482,6 +2546,34 @@ mod tests {
         );
         links_in("[[]] and [[unclosed", &mut links);
         assert_eq!(links, ["Ryokan shortlist", "Budget"]);
+    }
+
+    #[test]
+    fn a_recovery_kit_round_trips_through_its_qr_text() {
+        let kit = RecoveryKit {
+            server_url: "https://notes.example.com".into(),
+            account_id: "0a8b1a33-9f12-4f3c-a0a8-f5973475201c".into(),
+            phrase: ["abandon"; 23].join(" ") + " art",
+        };
+        let text = kit.qr_text();
+        assert!(text.starts_with("NOTES-RECOVERY-KIT/1\nhttps://notes.example.com\n"));
+        assert_eq!(RecoveryKit::from_qr_text(&text), Some(kit.clone()));
+        // Scanners may add a trailing newline or CRs.
+        assert_eq!(
+            RecoveryKit::from_qr_text(&format!("{}\r\n", text.replace('\n', "\r\n"))),
+            Some(kit.clone())
+        );
+        // Anything else is not a kit.
+        assert_eq!(
+            RecoveryKit::from_qr_text("https://notes.example.com/app/#join=x"),
+            None
+        );
+        assert_eq!(RecoveryKit::from_qr_text(&text.replace("art", "")), None);
+        assert_eq!(
+            RecoveryKit::from_qr_text(&text.replace("0a8b1a33", "zzzz")),
+            None
+        );
+        assert_eq!(RecoveryKit::from_qr_text(&format!("{text}\nmore")), None);
     }
 
     #[test]

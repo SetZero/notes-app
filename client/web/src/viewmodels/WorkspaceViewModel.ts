@@ -6,7 +6,7 @@ import { PaletteViewModel } from "./PaletteViewModel";
 import { SyncController } from "./SyncController";
 import { ViewModel } from "./ViewModel";
 
-export type Dialog = "devices" | "add-device" | "recovery" | "sign-out" | null;
+export type Dialog = "devices" | "add-device" | "recovery" | "sign-out" | "delete-account" | null;
 
 /** Which notes the list shows: everything, a folder (and below), a tag, or the pinned ones. */
 export type Scope = { kind: "all" } | { kind: "pinned" } | { kind: "folder"; path: string } | { kind: "tag"; tag: string };
@@ -525,6 +525,24 @@ export class WorkspaceViewModel extends ViewModel<WorkspaceState> {
     await this.state.editor?.dispose();
     this.sync.stop();
     await this.notes.signOut(true);
+    this.onSignedOut();
+  }
+
+  /**
+   * Deletes the whole account on the server (every note, every device, the
+   * link to a sign-in) and this browser's copy. Only reachable while signed
+   * in, from the menu, after typing a confirmation.
+   */
+  public async deleteAccount(): Promise<void> {
+    await this.state.editor?.dispose();
+    this.sync.stop();
+    try {
+      await this.notes.deleteAccount();
+    } catch (error) {
+      this.sync.start();
+      this.setState({ problem: WorkspaceViewModel.explain(CoreFailure.from(error)) });
+      return;
+    }
     this.onSignedOut();
   }
 

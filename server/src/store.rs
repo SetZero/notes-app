@@ -317,6 +317,41 @@ impl Store {
         Ok(CreateAccount::Created)
     }
 
+    /// Deletes an account and everything stored for it: its devices (so
+    /// every device token stops working), notes, attachment records,
+    /// pairings and its link to an OIDC identity, which can then make a new
+    /// account. The attachment files are removed by the caller. Returns
+    /// false if the account did not exist.
+    pub async fn delete_account(&self, account_id: &str) -> Result<bool, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "DELETE FROM pairing_approvals WHERE pairing_id IN \
+             (SELECT id FROM pairings WHERE account_id = $1)",
+        )
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await?;
+        for table in [
+            "pairings",
+            "blobs",
+            "blocks",
+            "devices",
+            "account_identities",
+        ] {
+            sqlx::query(&format!("DELETE FROM {table} WHERE account_id = $1"))
+                .bind(account_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let deleted = sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok(deleted > 0)
+    }
+
     pub async fn account_auth(&self, account_id: &str) -> Result<Option<AccountAuth>, sqlx::Error> {
         let Some(hash) = sqlx::query_scalar::<_, Vec<u8>>(
             "SELECT recovery_verifier_hash FROM accounts WHERE id = $1",

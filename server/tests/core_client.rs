@@ -304,6 +304,52 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 #[tokio::test]
+async fn deleting_the_account_removes_it_everywhere() {
+    let app = app().await;
+    let a = device(&app).await;
+    let kit = a.core.create_account(SERVER, INVITE, "a").await.unwrap();
+    let note = a.core.create_note("").await.unwrap();
+    a.core
+        .update_block(
+            &note.blocks[0].block_id,
+            "paragraph",
+            "secret plans",
+            BTreeMap::new(),
+        )
+        .await
+        .unwrap();
+    a.core
+        .add_attachment(&note.note_id, None, "plan.txt", "text/plain", b"attached")
+        .await
+        .unwrap();
+    a.core.sync().await.unwrap();
+    let b = device(&app).await;
+    b.core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "b")
+        .await
+        .unwrap();
+    b.core.sync().await.unwrap();
+
+    a.core.delete_account().await.unwrap();
+    // This device holds nothing any more.
+    assert!(!a.core.status().signed_in);
+    assert!(a.core.list_notes().is_empty());
+    assert_eq!(
+        a.core.delete_account().await.err().unwrap().code,
+        "not_signed_in"
+    );
+    // The other device is no longer let in.
+    assert_eq!(b.core.sync().await.err().unwrap().code, "unauthorized");
+    // The recovery kit opens nothing.
+    let c = device(&app).await;
+    assert!(c
+        .core
+        .recover(SERVER, &kit.account_id, &kit.phrase, "c")
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn the_later_edit_of_a_block_wins_and_other_blocks_merge() {
     let app = app().await;
     let a = device(&app).await;

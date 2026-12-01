@@ -12,7 +12,18 @@ use notes_core::hal::{
     Entropy, FileStore, HalError, HttpRequest, HttpResponse, HttpTransport, NetworkMonitor,
     SecureStore, TimeSource,
 };
-use notes_core::{Core, CoreError, Login};
+use notes_core::{Core, CoreError, Login, RecoveryKit};
+
+/// What a recovery kit's QR code holds, in the format every app reads.
+#[wasm_bindgen(js_name = recoveryKitQrText)]
+pub fn recovery_kit_qr_text(server_url: String, account_id: String, phrase: String) -> String {
+    RecoveryKit {
+        server_url,
+        account_id,
+        phrase,
+    }
+    .qr_text()
+}
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -299,6 +310,15 @@ impl NotesApp {
             .recovery_kit()
             .map(|kit| json(&kit))
             .map_err(js_error)
+    }
+
+    /// Deletes the whole account on the server and removes it from this browser.
+    #[wasm_bindgen(js_name = deleteAccount)]
+    pub fn delete_account(&self) -> js_sys::Promise {
+        promise!(self, |core| core
+            .delete_account()
+            .await
+            .map(|()| JsValue::UNDEFINED))
     }
 
     #[wasm_bindgen(js_name = signOut)]

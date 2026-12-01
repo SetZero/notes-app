@@ -123,6 +123,44 @@ async fn enroll(app: &TestApp, id_token: &str) -> (StatusCode, Value) {
 }
 
 #[tokio::test]
+async fn a_deleted_account_frees_its_identity_and_only_its_own_device_can_delete_it() {
+    let idp = MockIdp::start().await;
+    let app = oidc_app(&idp, EnrollmentMode::Oidc).await;
+
+    let token = idp.sign(&idp.claims("alice", &nonce(&app).await));
+    let (_, alice) = enroll(&app, &token).await;
+    let token = idp.sign(&idp.claims("bob", &nonce(&app).await));
+    let (_, bob) = enroll(&app, &token).await;
+    let alice_token = alice["token"].as_str().unwrap();
+    let alice_path = format!("/v1/accounts/{}", alice["account_id"].as_str().unwrap());
+
+    // Bob cannot delete Alice's account, and nobody can without a device.
+    let (status, _) = app
+        .call(Method::DELETE, &alice_path, bob["token"].as_str(), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app.call(Method::DELETE, &alice_path, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, body) = app
+        .call(Method::DELETE, &alice_path, Some(alice_token), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    // Her device is gone with it.
+    let (status, _) = app.pull(alice_token, "since=0").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Bob is untouched.
+    let (status, _) = app.pull(bob["token"].as_str().unwrap(), "since=0").await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Her sign-in can start a new account now.
+    let token = idp.sign(&idp.claims("alice", &nonce(&app).await));
+    let (status, again) = enroll(&app, &token).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    assert_ne!(again["account_id"], alice["account_id"]);
+}
+
+#[tokio::test]
 async fn oidc_login_creates_an_account_once_per_identity() {
     let idp = MockIdp::start().await;
     let app = oidc_app(&idp, EnrollmentMode::Oidc).await;

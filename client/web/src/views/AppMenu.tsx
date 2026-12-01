@@ -1,4 +1,4 @@
-import { IconDevices, IconDots, IconKey, IconLogout, IconQrcode } from "@tabler/icons-react";
+import { IconDevices, IconDots, IconKey, IconLogout, IconQrcode, IconTrash } from "@tabler/icons-react";
 import { useState } from "react";
 import type { Dialog, WorkspaceViewModel } from "../viewmodels/WorkspaceViewModel";
 
@@ -36,6 +36,11 @@ export function AppMenu({ workspace }: { workspace: WorkspaceViewModel }) {
           <li>
             <button role="menuitem" onClick={() => choose("sign-out")}>
               <IconLogout {...ICON} /> Sign out
+            </button>
+          </li>
+          <li className="separated">
+            <button role="menuitem" className="danger" onClick={() => choose("delete-account")}>
+              <IconTrash {...ICON} /> Delete account…
             </button>
           </li>
         </ul>

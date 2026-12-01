@@ -42,6 +42,15 @@ impl BlobStore {
         self.root.join(account_id).join(&hash[..2]).join(hash)
     }
 
+    /// Removes every attachment file of an account. Nothing to remove is fine.
+    pub async fn remove_account(&self, account_id: &str) -> std::io::Result<()> {
+        debug_assert!(util::canonical_uuid(account_id).as_deref() == Some(account_id));
+        match tokio::fs::remove_dir_all(self.root.join(account_id)).await {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    }
+
     pub async fn open_read(
         &self,
         account_id: &str,

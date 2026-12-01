@@ -6,7 +6,12 @@
 
 import { WebHal } from "./hal/WebHal";
 import type { EventsRequest } from "./hal/ChangeListener";
-import init, { NotesApp } from "./pkg/notes_web.js";
+import init, { NotesApp, recoveryKitQrText } from "./pkg/notes_web.js";
+
+/** What a recovery kit's QR code holds: the format every app reads (from the core). */
+export function kitQrText(kit: RecoveryKit): string {
+  return recoveryKitQrText(kit.server_url, kit.account_id, kit.phrase);
+}
 import wasmUrl from "./pkg/notes_web_bg.wasm?url";
 
 export interface Status {
@@ -143,6 +148,11 @@ export class Notes {
 
   public recoveryKit(): RecoveryKit {
     return Notes.parse(this.app.recoveryKit());
+  }
+
+  /** Deletes the whole account on the server (notes, devices, sign-in link) and this browser's copy. */
+  public async deleteAccount(): Promise<void> {
+    await this.app.deleteAccount();
   }
 
   public async signOut(revoke: boolean): Promise<void> {

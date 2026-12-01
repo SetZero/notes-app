@@ -322,6 +322,26 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /v1/accounts/{account_id}:
+    delete:
+      tags: [Accounts]
+      operationId: deleteAccount
+      summary: Delete the account and everything in it
+      description: |
+        Removes every note, attachment and pairing of the account, all its devices
+        (their tokens stop working immediately) and its link to an OIDC identity,
+        which can then create a new account. Only a device of the account itself
+        may call this. Cannot be undone.
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/devices/{device_id}:
     delete:
       tags: [Devices]

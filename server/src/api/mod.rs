@@ -278,6 +278,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/auth/oidc/nonce", post(accounts::oidc_nonce))
         .route("/v1/accounts", post(accounts::create_account))
         .route(
+            "/v1/accounts/{account_id}",
+            delete(accounts::delete_account),
+        )
+        .route(
             "/v1/accounts/{account_id}/recover",
             post(accounts::recover_account),
         )

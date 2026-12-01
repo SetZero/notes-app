@@ -6,7 +6,51 @@ import { Modal } from "./Modal";
 import { QrCode } from "./QrCode";
 import { RecoveryKitCard } from "./RecoveryKitCard";
 
-/** The dialogs of the menu: devices, adding a device, the recovery kit, signing out. */
+const CONFIRM_WORD = "delete";
+
+/** Deleting the whole account: says what goes, and asks for a typed word first. */
+function DeleteAccount({ workspace, state, onClose }: { workspace: WorkspaceViewModel; state: WorkspaceState; onClose: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const ready = typed.trim().toLowerCase() === CONFIRM_WORD && !busy;
+  return (
+    <Modal title="Delete account" onClose={onClose}>
+      <p>This deletes your account on the server for good:</p>
+      <ul>
+        <li>every note and attachment,</li>
+        <li>every device: they are signed out the next time they sync,</li>
+        <li>the link to your sign-in, which can then start a new account.</li>
+      </ul>
+      <p>
+        <strong>It cannot be undone.</strong> Your recovery kit stops working too.
+      </p>
+      {state.problem && <p className="problem">{state.problem}</p>}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!ready) return;
+          setBusy(true);
+          void workspace.deleteAccount().finally(() => setBusy(false));
+        }}
+      >
+        <label>
+          Type “{CONFIRM_WORD}” to confirm
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" autoFocus />
+        </label>
+        <div className="actions">
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="danger" disabled={!ready}>
+            {busy ? "Deleting…" : "Delete everything"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/** The dialogs of the menu: devices, adding a device, the recovery kit, signing out, deleting the account. */
 export function Dialogs({ workspace, state, sync }: { workspace: WorkspaceViewModel; state: WorkspaceState; sync: SyncState }) {
   const [code, setCode] = useState("");
   const pairing = state.addDevice;
@@ -131,6 +175,9 @@ export function Dialogs({ workspace, state, sync }: { workspace: WorkspaceViewMo
           )}
         </Modal>
       );
+
+    case "delete-account":
+      return <DeleteAccount workspace={workspace} state={state} onClose={close} />;
 
     case "sign-out":
       return (
