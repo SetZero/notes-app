@@ -84,6 +84,20 @@ CREATE TABLE oidc_nonces (
     expires_at {INT} NOT NULL
 )";
 
+/// One line of `notes-syncd accounts`.
+#[derive(Debug, Clone)]
+pub struct AccountOverview {
+    pub id: String,
+    pub created_at: i64,
+    /// OIDC provider and subject, for an account made with a sign-in.
+    pub identity: Option<(String, String)>,
+    /// Devices that are not revoked.
+    pub devices: i64,
+    /// Blocks that are not deleted (encrypted; the count is all the server knows).
+    pub blocks: i64,
+    pub last_seen_at: Option<i64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct DeviceCtx {
     pub device_id: String,
@@ -315,6 +329,46 @@ impl Store {
         Self::insert_device_tx(&mut tx, account_id, &device, now).await?;
         tx.commit().await?;
         Ok(CreateAccount::Created)
+    }
+
+    /// Every account with what an operator needs to tell them apart, oldest
+    /// first. Nothing here reveals note contents: the server never has them.
+    pub async fn list_accounts(&self) -> Result<Vec<AccountOverview>, sqlx::Error> {
+        /// id, created_at, provider, subject, devices, blocks, last_seen_at.
+        type Row = (
+            String,
+            i64,
+            Option<String>,
+            Option<String>,
+            i64,
+            i64,
+            Option<i64>,
+        );
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT a.id, a.created_at, i.provider, i.subject, \
+                 (SELECT COUNT(*) FROM devices d WHERE d.account_id = a.id AND d.revoked_at = 0), \
+                 (SELECT COUNT(*) FROM blocks b WHERE b.account_id = a.id AND b.deleted = 0), \
+                 (SELECT MAX(d.last_seen_at) FROM devices d WHERE d.account_id = a.id) \
+                 FROM accounts a LEFT JOIN account_identities i ON i.account_id = a.id \
+                 ORDER BY a.created_at, a.id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, created_at, provider, subject, devices, blocks, last_seen_at)| {
+                    AccountOverview {
+                        id,
+                        created_at,
+                        identity: provider.zip(subject),
+                        devices,
+                        blocks,
+                        last_seen_at,
+                    }
+                },
+            )
+            .collect())
     }
 
     /// Deletes an account and everything stored for it: its devices (so

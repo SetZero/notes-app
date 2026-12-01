@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use notes_syncd::config::{Config, TlsConfig};
-use notes_syncd::{api, gc, AppState, BoxError};
+use notes_syncd::{admin, api, gc, AppState, BoxError};
 
 /// TLS 1.3 only, with the `ring` crypto provider.
 fn tls_config(tls: &TlsConfig) -> Result<rustls::ServerConfig, BoxError> {
@@ -27,13 +27,59 @@ fn tls_config(tls: &TlsConfig) -> Result<rustls::ServerConfig, BoxError> {
     Ok(config)
 }
 
+const USAGE: &str = "usage: notes-syncd [config.toml]\n       \
+    notes-syncd accounts [config.toml]\n       \
+    notes-syncd delete-account <account-id> [config.toml]\n\
+    The config path can also come from NOTES_SYNCD_CONFIG.";
+
+enum Command {
+    Serve,
+    Accounts,
+    DeleteAccount(String),
+}
+
 async fn run() -> Result<(), BoxError> {
-    let path = std::env::args_os()
-        .nth(1)
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let command = match args.first().and_then(|a| a.to_str()) {
+        Some("accounts") => {
+            args.remove(0);
+            Command::Accounts
+        }
+        Some("delete-account") => {
+            args.remove(0);
+            if args.is_empty() {
+                return Err(USAGE.into());
+            }
+            let id = args.remove(0).into_string().map_err(|_| USAGE)?;
+            Command::DeleteAccount(id)
+        }
+        Some("-h" | "--help" | "help") => {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        _ => Command::Serve,
+    };
+    let path = args
+        .into_iter()
+        .next()
         .or_else(|| std::env::var_os("NOTES_SYNCD_CONFIG"))
         .map(PathBuf::from)
-        .ok_or("usage: notes-syncd <config.toml>  (or set NOTES_SYNCD_CONFIG)")?;
+        .ok_or(USAGE)?;
     let config = Config::load(&path)?;
+
+    match command {
+        Command::Serve => {}
+        Command::Accounts => {
+            let state = AppState::new(config).await?;
+            print!("{}", admin::accounts(&state).await?);
+            return Ok(());
+        }
+        Command::DeleteAccount(id) => {
+            let state = AppState::new(config).await?;
+            println!("{}", admin::delete_account(&state, &id).await?);
+            return Ok(());
+        }
+    }
     let listen = config.server.listen;
     let tls = config.tls.clone();
 

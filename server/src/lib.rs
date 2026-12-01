@@ -3,6 +3,7 @@
 //! The server is an untrusted relay by design. It stores and forwards encrypted
 //! blocks and attachments and never sees note content or the account key.
 
+pub mod admin;
 pub mod api;
 pub mod blobs;
 pub mod config;
